@@ -492,11 +492,13 @@
     });
     const blurRegion = focus && focusRegion(focus.backgroundId);
     const background = !!(focus?.wholeFrame || blurRegion);
-    const focusSteps = focus?.steps.map(step => ({ ...step, region: focusRegion(step.regionId) })) ?? [];
+    const focusSteps = focus?.steps.map((step,index) => ({ ...step, directSlot:step.directSlot??index+1, region: focusRegion(step.regionId) })) ?? [];
+    const defaultFocusDirection = focus?.startReversed ? -1 : 1;
     const cleanFocus = -2;
     const timelineBeforeFocus = !!background && focus.playTimelineBeforeFocus === true;
     let heldTimeline = null;
-    let focusIndex = cleanFocus, focusFrom = [], blurFrom = 0, focusChange = 0, focusStarted = false;
+    let focusIndex = cleanFocus, focusFrom = [], graphicFrom = [], blurFrom = 0, focusChange = 0, focusStarted = false;
+    let focusDirection = defaultFocusDirection;
     const focusProgress = now => focusStarted ? clamp((now - focusChange) / (1000 * focus.seconds)) : 1;
     const focusEase = now => { const p = focusProgress(now); return p * p * (3 - 2 * p); };
     const focusBlur = now => {
@@ -507,9 +509,17 @@
         const eased = focusEase(now);
         return focusSteps.map((_, i) => (focusFrom[i] ?? 0) * (1 - eased) + (i === focusIndex ? eased : 0));
     }
+    function graphicBlend(step,index,now) {
+        if(!step.graphic)return 0;
+        if(index!==focusIndex)return graphicFrom[index]??0;
+        const p=clamp((focusProgress(now)-step.graphic.start)/step.graphic.fade);
+        const old=graphicFrom[index]??0;
+        return old+(1-old)*p*p*(3-2*p);
+    }
+    const canControlFocus = () => background && focusSteps.length && loaded && !waitingForProgram && programActive !== false &&
+        !(obsHost && programActive === null && data.playback.replayOnShow);
     function selectFocus(index) {
-        if (!background || !focusSteps.length || !loaded || waitingForProgram || programActive === false ||
-            (obsHost && programActive === null && data.playback.replayOnShow)) return;
+        if (!canControlFocus()) return;
         if (index === focusIndex) return;
         const now = performance.now();
         if (timelineBeforeFocus && heldTimeline === null) {
@@ -519,6 +529,7 @@
                 : current;
         }
         focusFrom = focusWeights(now);
+        graphicFrom = focusSteps.map((step,i)=>focusFrom[i]>0?graphicBlend(step,i,now):0);
         blurFrom = focusBlur(now);
         focusIndex = index;
         focusChange = now;
@@ -541,7 +552,7 @@
             ctx.drawImage(composite, 0, 0);
             ctx.restore();
         }
-        const weights = focusWeights(performance.now());
+        const now = performance.now(), weights = focusWeights(now);
         const layers = focusSteps.map((step, i) => ({ step, i })).filter(({step,i}) => step.region && weights[i] > 0);
         layers.sort((a, b) => Number(a.i === focusIndex) - Number(b.i === focusIndex));
         for (const { step, i } of layers) {
@@ -549,12 +560,20 @@
             const area = focusBounds(step.region);
             const cx = area.x + area.width / 2, cy = area.y + area.height / 2;
             const scale = 1 + (step.scale - 1) * weight;
+            const swap = graphicBlend(step,i,now);
             ctx.save();
-            ctx.globalAlpha = weight;
+            ctx.globalAlpha = weight * (1-swap);
             ctx.translate(cx, cy); ctx.scale(scale, scale); ctx.translate(-cx, -cy);
             ctx.clip(shape(step.region, area), "evenodd");
             ctx.drawImage(snapshot, 0, 0);
             ctx.restore();
+            if(swap>0){
+                const b=step.graphic.bounds;
+                ctx.save();
+                ctx.globalAlpha=weight*swap;
+                ctx.drawImage(image(step.graphic.image),b.x*canvas.width,b.y*canvas.height,b.width*canvas.width,b.height*canvas.height);
+                ctx.restore();
+            }
         }
     }
     let loaded = false, started = performance.now(), pausedAt = null, exitAt = null, lastFrame = -1, visible = true, manualTime = null, manualElapsed=null;
@@ -584,36 +603,60 @@
     }
     const displayedSample = () => manualElapsed === null && heldTimeline !== null ? heldTimeline : sample(manualElapsed ?? elapsed());
     const api = {
-        restart() { waitingForProgram=false;started = performance.now(); pausedAt = null; exitAt = null; manualTime = null; manualElapsed=null;lastFrame = -1; focusIndex=cleanFocus;focusStarted=false;focusFrom=[];blurFrom=0;heldTimeline=null; },
-        focusNext() { selectFocus(focusIndex < 0 ? 0 : focusIndex + 1 < focusSteps.length ? focusIndex + 1 : cleanFocus); },
-        focusPrevious() { if (focusIndex >= 0) selectFocus(focusIndex === 0 ? cleanFocus : focusIndex - 1); },
+        restart() { waitingForProgram=false;started = performance.now(); pausedAt = null; exitAt = null; manualTime = null; manualElapsed=null;lastFrame = -1; focusIndex=cleanFocus;focusStarted=false;focusFrom=[];graphicFrom=[];focusDirection=defaultFocusDirection;blurFrom=0;heldTimeline=null; },
+        focusNext() {
+            if(!canControlFocus())return;
+            const next = focusIndex<0 ? (focusDirection>0?0:focusSteps.length-1) : focusIndex+focusDirection;
+            if(next>=0&&next<focusSteps.length)selectFocus(next);
+            else api.focusHome();
+        },
+        focusPrevious() {
+            if(focusIndex<0||!canControlFocus())return;
+            const next=focusIndex-focusDirection;
+            if(next>=0&&next<focusSteps.length)selectFocus(next);
+            else api.focusHome();
+        },
+        focusReverse() { if(canControlFocus()){focusDirection=-1;selectFocus(focusSteps.length-1);} },
+        focusDirect(slot) { const index=focusSteps.findIndex(step=>step.directSlot===slot);if(index>=0)selectFocus(index); },
         focusReset() { selectFocus(-1); },
-        focusHome() { selectFocus(cleanFocus); },
+        focusHome() { if(canControlFocus()){focusDirection=defaultFocusDirection;selectFocus(cleanFocus);} },
         exit() { if(data.playback.exitEnabled===false)return; if (pausedAt !== null) api.resume(); const e = elapsed(); manualTime = null; if (exitAt === null) exitAt = data.playback.exitAtLoopEnd ? (e < A ? A + LOOP : sample(e).rest?e:A + Math.floor((e - A) / CYCLE + 1e-9)*CYCLE+LOOP) : e; },
         pause() { if (pausedAt === null) pausedAt = performance.now(); },
         resume() { if (pausedAt !== null) { started += performance.now() - pausedAt; pausedAt = null; } manualTime = null;manualElapsed=null; },
         togglePause() { pausedAt === null ? api.pause() : api.resume(); },
         seek(seconds) { api.pause(); manualElapsed=null;manualTime = clamp(Number(seconds) || 0, 0, END); lastFrame = -1; if (loaded) render(manualTime); },
-        status() { const clock=manualElapsed??elapsed(),s = displayedSample(); return { loaded, loopIndex:plan.enabled&&clock>=A?Math.floor((clock-A)/CYCLE):-1, ...s, ...(waitingForProgram&&data.playback.replayOnShow?{phase:"프로그램 대기"}:{}), ...(manualTime !== null ? { time: manualTime, phase: "프레임 확인" } : {}), paused: pausedAt !== null, exitRequested: exitAt !== null, visible,programActive,waitingForProgram, focusIndex, focusWeights:background?focusWeights(performance.now()):[], focusBlur:background?focusBlur(performance.now()):0, error: api.error ?? null }; },
+        status() { const clock=manualElapsed??elapsed(),s = displayedSample(),now=performance.now(); return { loaded, loopIndex:plan.enabled&&clock>=A?Math.floor((clock-A)/CYCLE):-1, ...s, ...(waitingForProgram&&data.playback.replayOnShow?{phase:"프로그램 대기"}:{}), ...(manualTime !== null ? { time: manualTime, phase: "프레임 확인" } : {}), paused: pausedAt !== null, exitRequested: exitAt !== null, visible,programActive,waitingForProgram, focusIndex, focusDirection, focusWeights:background?focusWeights(now):[], focusGraphic:focusIndex>=0?graphicBlend(focusSteps[focusIndex],focusIndex,now):0, focusBlur:background?focusBlur(now):0, error: api.error ?? null }; },
         // Deterministic frame rendering is also used by browser/native regression checks.
         renderAt(seconds) { if (!loaded) throw new Error("이미지를 읽는 중입니다."); api.seek(seconds); return api.status(); },
         renderElapsedAt(seconds) { if(!loaded)throw new Error("이미지를 읽는 중입니다.");api.pause();manualTime=null;manualElapsed=Math.max(0,Number(seconds)||0);lastFrame=-1;const s=sample(manualElapsed);render(s.time,s.rest);return api.status(); }
     };
     window.LiveCG = api;
     const focusKeys = { ArrowRight:"focusNext", ArrowLeft:"focusPrevious", KeyB:"focusReset" };
-    window.addEventListener("keydown", e => { if (e.ctrlKey || e.altKey || e.metaKey) return; if (e.code === "KeyR") api.restart(); else if (e.code === "KeyE") api.exit(); else if (e.code === "Space") api.togglePause(); else if (focus && focusKeys[e.code]) { if (!e.repeat) api[focusKeys[e.code]](); } else return; e.preventDefault(); });
+    window.addEventListener("keydown", e => {
+        if(e.ctrlKey||e.altKey||e.metaKey)return;
+        const slot=/^Digit([1-9])$/.exec(e.code);
+        if(e.code==="KeyR")api.restart();
+        else if(e.code==="KeyE")api.exit();
+        else if(e.code==="Space")api.togglePause();
+        else if(focus&&slot){if(!e.repeat)api.focusDirect(Number(slot[1]));}
+        else if(focus&&focusKeys[e.code]){if(!e.repeat)api[e.shiftKey&&e.code==="ArrowLeft"?"focusReverse":focusKeys[e.code]]();}
+        else return;
+        e.preventDefault();
+    });
     window.addEventListener("obsSourceVisibleChanged", e => { if(typeof e.detail?.visible!=="boolean")return;const now=e.detail.visible;if(now===visible)return;visible=now;if(now&&data.playback.replayOnShow&&!obsHost)api.restart(); });
     window.addEventListener("obsSourceActiveChanged",e=>{if(typeof e.detail?.active!=="boolean")return;obsHost=true;const next=e.detail.active;try{window.sessionStorage?.setItem(activeStorageKey,String(next));}catch{}if(next===programActive)return;programActive=next;lastFrame=-1;if(!data.playback.replayOnShow){waitingForProgram=false;if(next&&background)api.restart();return;}api.restart();waitingForProgram=!next;});
     window.addEventListener("LiveCGControl", e => {
         const v = e.detail ?? {};
         if (v.target && v.target !== "all" && v.target !== data.sourceName) return;
-        if (["focusNext", "focusPrevious", "focusReset", "focusHome"].includes(v.command)) {
+        const direct=/^focusDirect([1-9])$/.exec(v.command);
+        if (direct||["focusNext", "focusPrevious", "focusReset", "focusHome", "focusReverse"].includes(v.command)) {
             if (!background || !focusSteps.length || (window.LiveCGManagedFrame && !v.fromLoader)) return;
             if (v.onProgram === true) { programActive=true; waitingForProgram=false; }
-            api[v.command]();
+            if(direct)api.focusDirect(Number(direct[1]));else api[v.command]();
         } else if (["restart", "exit", "pause", "resume"].includes(v.command)) api[v.command]();
     });
     const names = new Set([data.source]);
+    for(const step of focusSteps)if(step.graphic)names.add(step.graphic.image);
     for (const a of data.assets) { for (const key of ["raw", "shape", "numericShape", "image", "backing", "erase", "fill", "digitErase", "digitFill"]) if(a[key])names.add(a[key]); for(const glyph of a.rollGlyphs??[])names.add(glyph.image); for (const m of a.masks) names.add(m.image);for(const route of a.routes??[])for(const icon of Object.values(route.icons))names.add(icon); }
     Promise.all([...names].map(name => new Promise((resolve, reject) => { const img = new Image(); img.onload = () => { images.set(name, img); resolve(); }; img.onerror = () => reject(new Error("이미지 로드 실패: " + name)); img.src = name; }))).then(() => {
         prepareSourceCoverage();

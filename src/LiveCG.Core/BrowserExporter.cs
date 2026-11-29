@@ -40,7 +40,8 @@ public sealed class BrowserExporter
             SourceImage.SavePng(source,Path.Combine(temporary,"original.png"));
             var assets=scene.WriteBrowserAssets(job.Regions,Path.Combine(temporary,"assets"),p=>progress?.Report(p*.8),cancellation);
             var regions=LayerGraph.Copy(SectionRules.RenderRegions(job),false);foreach(var r in regions)r.Cutout=null;
-            var payload=new{version=ProductInfo.Version,credit=ProductInfo.Credit,sourceName=job.FileName,width=job.Width,height=job.Height,fps=video.Fps,source="original.png",plan,playback=job.Playback,regions,assets,newEffects=ProductInfo.SelectableEffects.Where(ProductInfo.IsNewEffect),blurFocus=job.BlurFocus?.ForOutput(regions),
+            var blurFocus=await ExportFocusAsync(job.BlurFocus?.ForOutput(regions),temporary,cancellation);
+            var payload=new{version=ProductInfo.Version,credit=ProductInfo.Credit,sourceName=job.FileName,width=job.Width,height=job.Height,fps=video.Fps,source="original.png",plan,playback=job.Playback,regions,assets,newEffects=ProductInfo.SelectableEffects.Where(ProductInfo.IsNewEffect),blurFocus,
                 seeds=job.Regions.SelectMany(r=>r.Clips).GroupBy(c=>c.Id).ToDictionary(g=>g.Key.ToString(),g=>unchecked((uint)g.Key.GetHashCode()))};
             await File.WriteAllTextAsync(Path.Combine(temporary,"data.js"),"window.LIVECG_DATA = "+JsonSerializer.Serialize(payload,Json)+";\n",Utf8,cancellation);
             foreach(var name in compact?new[]{"player.js","index.html"}:new[]{"player.js","index.html","preview.html"})
@@ -61,6 +62,24 @@ public sealed class BrowserExporter
             progress?.Report(1);
         }
         finally{if(Directory.Exists(temporary))Directory.Delete(temporary,true);}
+    }
+    private static async Task<object?> ExportFocusAsync(BlurFocus? settings,string directory,CancellationToken token)
+    {
+        if(settings is null)return null;
+        var steps=new List<object>();
+        foreach(var step in settings.Steps)
+        {
+            object? graphic=null;
+            if(step.Graphic is { } replacement)
+            {
+                var name="focus-"+step.RegionId.ToString("N")+".png";
+                await File.WriteAllBytesAsync(Path.Combine(directory,"assets",name),replacement.Decode(),token);
+                graphic=new { Image="assets/"+name,replacement.Bounds,replacement.Start,replacement.Fade };
+            }
+            steps.Add(new {step.RegionId,step.Strength,step.Scale,step.DirectSlot,Graphic=graphic});
+        }
+        return new {settings.WholeFrame,settings.BackgroundId,settings.BlurPixels,settings.Seconds,
+            settings.PlayTimelineBeforeFocus,settings.StartReversed,Steps=steps};
     }
     private static string Guide(ImageJob job,VideoOptions video)=>$"""
         LiveCG-EFF v{ProductInfo.Version} · 제작자 SunjooAn

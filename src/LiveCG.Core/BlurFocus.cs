@@ -1,7 +1,50 @@
+using System.Text.Json.Serialization;
+using SkiaSharp;
+
 namespace LiveCG.Core;
+
+public sealed record BlurFocusGraphic(string Name, string Png, NormalizedRect Bounds, double Start = .65, double Fade = .25)
+{
+    public const int MaxBytes = 2 * 1024 * 1024;
+
+    public byte[] Decode()
+    {
+        if(string.IsNullOrEmpty(Png)||Png.Length>(MaxBytes+2)/3*4)
+            throw new InvalidDataException("강조 교체 이미지가 너무 크거나 비어 있습니다.");
+        try
+        {
+            var bytes=Convert.FromBase64String(Png);
+            using var data=SKData.CreateCopy(bytes);
+            using var codec=SKCodec.Create(data);
+            if(bytes.Length>MaxBytes||codec is null||codec.EncodedFormat!=SKEncodedImageFormat.Png||
+                codec.Info.Width is <1 or >4096||codec.Info.Height is <1 or >4096)
+                throw new InvalidDataException("강조 교체 이미지 형식을 확인하세요.");
+            return bytes;
+        }
+        catch(FormatException ex){throw new InvalidDataException("강조 교체 이미지가 손상되었습니다.",ex);}
+    }
+
+    public void Validate()
+    {
+        if(string.IsNullOrWhiteSpace(Name)||Name.Length>260||Bounds is null||Bounds!=Bounds.Clamp()||
+            !double.IsFinite(Start)||!double.IsFinite(Fade)||Start<0||Start>=1||Fade<=0||Start+Fade>1.000001)
+            throw new InvalidDataException("강조 교체 이미지의 위치·크기와 전환 구간을 확인하세요.");
+        Decode();
+    }
+
+    public double BlendAt(double progress)
+    {
+        var p=Math.Clamp((progress-Start)/Fade,0,1);
+        return p*p*(3-2*p);
+    }
+}
 
 public sealed record BlurFocusStep(Guid RegionId, StrengthLevel Strength = StrengthLevel.Medium)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public int? DirectSlot { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public BlurFocusGraphic? Graphic { get; init; }
     public double Scale => Strength switch
     {
         StrengthLevel.VeryWeak => 1.04, StrengthLevel.Weak => 1.08,
@@ -11,10 +54,12 @@ public sealed record BlurFocusStep(Guid RegionId, StrengthLevel Strength = Stren
 
 public sealed record BlurFocus
 {
+    public const int DirectSlotCount = 9;
     public bool WholeFrame { get; init; }
     public Guid BackgroundId { get; init; }
     public double BlurPixels { get; set; } = 12;
     public bool PlayTimelineBeforeFocus { get; init; }
+    public bool StartReversed { get; init; }
     public double Seconds { get; set; } = .45;
     public List<BlurFocusStep> Steps { get; init; } = [];
 
@@ -24,9 +69,19 @@ public sealed record BlurFocus
     {
         if ((!WholeFrame && BackgroundId == Guid.Empty) || !double.IsFinite(BlurPixels) || BlurPixels is < 0 or > 64 ||
             !double.IsFinite(Seconds) || Seconds is < .1 or > 5 || Steps is null || Steps.Count > 100 ||
-            Steps.Any(step => step is null || step.RegionId == BackgroundId || !Enum.IsDefined(step.Strength)) ||
-            Steps.Select(step => step.RegionId).Distinct().Count() != Steps.Count)
+            Steps.Any(step => step is null || step.RegionId == BackgroundId || !Enum.IsDefined(step.Strength) || step.DirectSlot is <0 or >DirectSlotCount) ||
+            Steps.Select(step => step.RegionId).Distinct().Count() != Steps.Count ||
+            Steps.Where(step=>step.DirectSlot>0).GroupBy(step=>step.DirectSlot).Any(group=>group.Count()>1))
             throw new InvalidDataException("순차 블러 강조 설정을 확인하세요.");
+        foreach(var step in Steps)step.Graphic?.Validate();
+    }
+
+    public static List<BlurFocusStep> AssignSlots(IEnumerable<BlurFocusStep> source)
+    {
+        var steps=source.ToList();
+        var used=steps.Where(step=>step.DirectSlot>0).Select(step=>step.DirectSlot!.Value).ToHashSet();
+        return steps.Select(step=>step.DirectSlot is not null?step:
+            step with{DirectSlot=Enumerable.Range(1,DirectSlotCount).FirstOrDefault(used.Add)}).ToList();
     }
 
     public static bool Inside(NormalizedRect inner, NormalizedRect outer) =>
@@ -40,7 +95,7 @@ public sealed record BlurFocus
         if (background is null && !WholeFrame) return null;
         var available = regions.Where(region => LayerGraph.Visible(region, regions) && (WholeFrame || Inside(region.Bounds, background!.Bounds)))
             .Select(region => region.Id).ToHashSet();
-        var steps = Steps.Where(step => available.Contains(step.RegionId)).ToList();
+        var steps = AssignSlots(Steps).Where(step => available.Contains(step.RegionId)).ToList();
         return steps.Count == 0 ? null : this with { Steps = steps };
     }
 }

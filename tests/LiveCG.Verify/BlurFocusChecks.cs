@@ -57,6 +57,46 @@ internal static class BlurFocusChecks
             throw new InvalidDataException("Timeline mode did not round-trip.");
         var timelineEntry = LinkedOutput.SourceTarget(timeline, "");
         await LinkedOutput.ExportAsync(timeline, new(), timelineEntry, default);
-        File.WriteAllText(Path.Combine(folder, "blur-focus-test.json"), JsonSerializer.Serialize(new { entry, timelineEntry }));
+        using var graphicBitmap=new SKBitmap(20,10);
+        BlurFocusGraphic Graphic(SKColor color)
+        {
+            graphicBitmap.Erase(color);
+            using var graphicImage=SKImage.FromBitmap(graphicBitmap);
+            using var png=graphicImage.Encode(SKEncodedImageFormat.Png,100);
+            return new("외부 이미지.png",Convert.ToBase64String(png.ToArray()),new(.75,.75,.20,.2),.6,.3);
+        }
+        var forwardSlots=BlurFocus.AssignSlots(job.BlurFocus!.Steps);
+        var enhanced=restored.Snapshot();
+        var enhancedFolder=Directory.CreateDirectory(Path.Combine(fixture,"advanced")).FullName;
+        enhanced.SourcePath=Path.Combine(enhancedFolder,"강조 교체.png");
+        File.Copy(source,enhanced.SourcePath);
+        enhanced.BlurFocus=restored.BlurFocus! with { Seconds=1.4,Steps=[forwardSlots[2],
+            forwardSlots[0] with{Graphic=Graphic(SKColors.Cyan)},forwardSlots[1]] };
+        if(enhanced.BlurFocus.Steps.Select(step=>step.DirectSlot).SequenceEqual(new int?[]{3,1,2})==false)
+            throw new InvalidDataException("Direct slots changed after sorting.");
+        var enhancedProject=Path.Combine(enhancedFolder,"교체.livecg.json");
+        DocumentStore.Save(enhancedProject,new ProjectDocument{Jobs=[enhanced]});
+        enhanced=DocumentStore.Load<ProjectDocument>(enhancedProject).Jobs.Single();
+        if(enhanced.BlurFocus!.Steps[1].Graphic is not { } saved||saved.BlendAt(.5)!=0||saved.BlendAt(1)!=1)
+            throw new InvalidDataException("Graphic transition did not round-trip.");
+        var enhancedEntry=LinkedOutput.SourceTarget(enhanced,"");
+        enhanced.OutputPath=enhancedEntry;
+        await LinkedOutput.ExportAsync(enhanced,new(),enhancedEntry,default);
+        var loader=File.ReadAllText(enhancedEntry);
+        enhanced.BlurFocus.Steps[1]=enhanced.BlurFocus.Steps[1] with{Graphic=Graphic(SKColors.Magenta)};
+        DocumentStore.Save(enhancedProject,new ProjectDocument{Jobs=[enhanced]});
+        File.WriteAllText(Path.Combine(folder, "blur-focus-test.json"), JsonSerializer.Serialize(new { entry, timelineEntry,enhancedEntry,enhancedProject,loader }));
+    }
+
+    public static async Task RefreshGraphic(string folder)
+    {
+        using var fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "blur-focus-test.json")));
+        var project = fixture.RootElement.GetProperty("enhancedProject").GetString()!;
+        var entry = fixture.RootElement.GetProperty("enhancedEntry").GetString()!;
+        var job = DocumentStore.Load<ProjectDocument>(project).Jobs.Single();
+        if (job.OutputPath != entry) throw new InvalidDataException("The OBS entry changed when reopening the project.");
+        await LinkedOutput.ExportAsync(job, new(), job.OutputPath, default);
+        if (File.ReadAllText(entry) != fixture.RootElement.GetProperty("loader").GetString())
+            throw new InvalidDataException("Refreshing the replacement graphic changed the OBS entry.");
     }
 }

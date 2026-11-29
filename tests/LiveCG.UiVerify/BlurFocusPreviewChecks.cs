@@ -48,7 +48,7 @@ internal static class BlurFocusPreviewChecks
             Click("다음 →");
             check(Equals(active.GetValue(preview), first.Id), "next starts the first emphasis");
             Thread.Sleep(130);
-            controls.OfType<Slider>().First().Value = 8;
+            controls.OfType<Slider>().First(slider => slider.Maximum == 64).Value = 8;
             var number = controls.OfType<TextBox>().First();
             check(number.Text == "8" && Pixel(52, 24).Red is > 50 and < 210, "blur slider immediately changes rendered pixels and numeric input");
             number.Text = "0";
@@ -63,6 +63,43 @@ internal static class BlurFocusPreviewChecks
             Click("전체 블러");
             check(active.GetValue(preview) is null && settings.BlurPixels == 0 && settings.Steps[0].Strength == StrengthLevel.Medium,
                 "full blur preview leaves saved settings unchanged");
+
+            var steps = (List<BlurFocusStep>)type.GetField("_steps", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            using var graphicBitmap = new SKBitmap(32, 15);
+            graphicBitmap.Erase(SKColors.Magenta);
+            using var graphicImage = SKImage.FromBitmap(graphicBitmap);
+            using var png = graphicImage.Encode(SKEncodedImageFormat.Png, 100);
+            var originalBounds = new NormalizedRect(.65, .75, .20, .15);
+            steps[0] = steps[0] with { Graphic = new("교체.png", Convert.ToBase64String(png.ToArray()), originalBounds, .6, .3) };
+            type.GetMethod("Refresh", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, [0]);
+            Click("역순 시작");
+            check(Equals(active.GetValue(preview), second.Id), "reverse preview starts at the final authored region");
+            Click("다음 →");
+            check(Equals(active.GetValue(preview), first.Id), "next follows the reverse order");
+            var scrub = previewType.GetMethod("Scrub")!;
+            scrub.Invoke(preview, [first.Id, .5]);
+            check(Pixel(120, 82) != SKColors.Magenta, "pre-transition preview still shows the original content");
+            scrub.Invoke(preview, [first.Id, 1d]);
+            check(Pixel(120, 82) == SKColors.Magenta, "preview shows replacement at the chosen location after transition");
+
+            var element = (FrameworkElement)preview;
+            element.Measure(new Size(160, 100));
+            element.Arrange(new Rect(0, 0, 160, 100));
+            previewType.GetProperty("EditPlacement")!.SetValue(preview, true);
+            object? Placement(string method, params object[] args) => previewType.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(preview, args);
+            var grabbed = Equals(Placement("BeginPlacement", new SKPoint(.75f, .825f)), true);
+            Placement("MovePlacement", new SKPoint(.65f, .725f));
+            Placement("EndPlacement");
+            var moved = steps[0].Graphic!.Bounds;
+            check(grabbed && Math.Abs(moved.X - .55) < .001 && Math.Abs(moved.Y - .65) < .001 && moved.Width == originalBounds.Width,
+                "dragging the replacement on the canvas updates its saved position");
+            var corner = new SKPoint((float)(moved.X + moved.Width), (float)(moved.Y + moved.Height));
+            var cornerGrabbed = Equals(Placement("BeginPlacement", corner), true);
+            Placement("MovePlacement", new SKPoint(corner.X + .1f, corner.Y + .075f));
+            Placement("EndPlacement");
+            var resized = steps[0].Graphic!.Bounds;
+            check(cornerGrabbed && Math.Abs(resized.Width - .30) < .001 && Math.Abs(resized.Height - .225) < .001,
+                "dragging a corner resizes the replacement proportionally");
         }
         finally { window.Close(); }
     }

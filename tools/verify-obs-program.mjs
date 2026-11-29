@@ -16,15 +16,16 @@ const linkedMode=process.argv.includes("--linked-output");
 const mixedEntrance=process.argv.includes("--mixed-entrance");
 const digitPreview=mixedEntrance||process.argv.includes("--digit-preview");
 const focusTimeline=process.argv.includes("--focus-timeline");
+const advancedFocus=process.argv.includes('--focus-advanced');
 const nutriAlpha=process.argv.includes("--nutri-alpha");
-const blurFocus=nutriAlpha||focusTimeline||process.argv.includes("--blur-focus");
+const blurFocus=advancedFocus||nutriAlpha||focusTimeline||process.argv.includes("--blur-focus");
 const nutriFixture=process.env.LIVECG_NUTRI_FIXTURE??'artifacts/nutri-alpha';
 const collection='LiveCGFocus'+Date.now();
 if(blurFocus){
     const scenes=path.join(config,'basic/scenes');
     await fs.mkdir(scenes,{recursive:true});
     const settings={};
-    for(const [action,key] of Object.entries({next:'F9',previous:'F10',blur:'F11',home:'F12'})){
+    for(const [action,key] of Object.entries({reverse:'F6','direct.1':'F7','direct.3':'F8',next:'F9',previous:'F10',blur:'F11',home:'F12'})){
         settings['livecg.focus.'+action]=[{key:'OBS_KEY_'+key}];
     }
     await fs.writeFile(path.join(scenes,collection+'.json'),JSON.stringify({
@@ -42,7 +43,7 @@ if(linkedMode){
  updateFixture={entry:linked.entry,first:{Revision:decode(linked.firstPointer).revision},second:{Revision:decode(linked.secondPointer).revision}};
  await fs.writeFile(linked.pointer??path.join(path.dirname(linked.entry),"pointer.js"),linked.firstPointer);
 }
-const focusEntry=nutriAlpha?path.join(root,nutriFixture,'scoped/index.html'):blurFocus?JSON.parse(await fs.readFile(path.join(root,'artifacts/v010-core/blur-focus-test.json'),'utf8'))[focusTimeline?'timelineEntry':'entry']:null;
+const focusEntry=nutriAlpha?path.join(root,nutriFixture,'scoped/index.html'):blurFocus?JSON.parse(await fs.readFile(path.join(root,'artifacts/v010-core/blur-focus-test.json'),'utf8'))[advancedFocus?'enhancedEntry':focusTimeline?'timelineEntry':'entry']:null;
 const effectsFixture=path.join(root,'artifacts/v160-effects');
 const folder=newEffects?path.join(effectsFixture,'browser'):blurFocus?path.dirname(focusEntry):digitPreview?path.join(root,'artifacts/digit-preview-test.obs'):updateMode?path.dirname(updateFixture.entry):path.join(root,'artifacts/v010-core/한글 로컬 & 패키지.obs');
 if(digitPreview){
@@ -210,6 +211,43 @@ async function verifyBlurFocus(){
         return (x,y)=>{const i=offset(x,y);return [bmp[i+2],bmp[i+1],bmp[i]];};
     }
     await ready(s=>s?.programActive===true&&settled(-2,s));
+    if(advancedFocus){
+        const directKeys=Array.from({length:9},(_,i)=>'direct.'+(i+1));
+        check(['reverse',...directKeys].every(action=>hotkeys.includes('livecg.focus.'+action)), 'reverse and nine direct hotkeys registered in OBS');
+        await key('F9');await ready(s=>settled(0,s)&&s.focusDirection===1);
+        check(true,'next starts at the first entry in the authored order');
+        await key('F6');await ready(s=>settled(2,s)&&s.focusDirection===-1);
+        await key('F9');await ready(s=>s.focusIndex===1&&s.focusGraphic===0);
+        await ready(s=>settled(1,s)&&s.focusGraphic===1);
+        check(true,'reverse starts at the last entry and proceeds backward with a delayed image transition');
+        async function checkGraphic(color,description){
+            let sample;
+            for(let i=0;i<12;i++){
+                const p=await pixels();
+                sample=p(136,84);
+                if(sample.every((value,index)=>Math.abs(value-color[index])<25)){
+                    check(p(155,84).some((value,index)=>Math.abs(value-color[index])>=25),description+' at the authored position and size');
+                    return;
+                }
+                await sleep(80);
+            }
+            check(false,description+' pixel was '+sample);
+        }
+        await checkGraphic([0,255,255],'cyan replacement renders over blur');
+        await key('F8');await ready(s=>settled(0,s));
+        await key('F7');await ready(s=>settled(1,s)&&s.focusGraphic===1);
+        check(true,'direct slots 3 and 1 target their original regions after reordering');
+        await key('F12');await ready(s=>settled(-2,s)&&s.focusDirection===1);
+        const revision=(await latest()).revision;
+        const refresh=spawnSync(path.join(root,'.tools/dotnet/dotnet.exe'),[
+            path.join(root,'tests/LiveCG.Verify/bin/Release/net10.0/LiveCG.Verify.dll'),root,'--refresh-focus-graphic'
+        ],{encoding:'utf8',windowsHide:true});
+        if(refresh.status!==0)throw new Error('Linked graphic update failed: '+refresh.stderr);
+        await ready(s=>s?.revision&&s.revision!==revision&&s.loaded);
+        await key('F7');await ready(s=>settled(1,s)&&s.focusGraphic===1);
+        await checkGraphic([255,0,255],'same OBS source receives the updated replacement graphic');
+        return;
+    }
     if(nutriAlpha){
         const safe = (s) => s?.originalPrice?.clear && s.originalPrice.edge[3]===255 &&
             s.originalPrice.edge[0]>235 && s.originalPrice.edge[1]>115 && s.originalPrice.edge[2]>145;
@@ -431,5 +469,5 @@ try{
     let restReady=false;for(let i=0;i<100;i++){if((await fs.readFile(logFile,'utf8')).includes('[V1-REST]')){restReady=true;break;}await sleep(100);}check(restReady,'actual OBS loads named-entry package and reaches the rest phase');await sleep(150);
     const restShot=await request('GetSourceScreenshot',{sourceName:'V1 Original Rest',imageFormat:'png',imageWidth:160,imageHeight:100}),restActual=path.join(restDir,'actual-obs-rest.png');await fs.writeFile(restActual,Buffer.from(restShot.imageData.split(',')[1],'base64'));renderCaptures.push({package:'Actual OBS v1 original rest',premultiplied:true,time:1.8,expected:path.join(restDir,'original.png'),actual:restActual});check(restShot.imageData.startsWith('data:image/png;base64,'),'actual OBS rest captured for exact source comparison');
 }}}catch(error){check(false,error.stack);}
-finally{if(ws)ws.close();await fs.writeFile(path.join(root,newEffects?'artifacts/v160-obs-'+port+'.json':'artifacts/v010-obs-results.json'),JSON.stringify({passed:results.filter(r=>r.ok).length,total:results.length,log:logFile,results},null,2));if(!newEffects)await fs.writeFile(path.join(root,'artifacts/v010-obs-render-captures.json'),JSON.stringify(renderCaptures,null,2));child.kill();}
+finally{if(ws)ws.close();await fs.writeFile(path.join(root,advancedFocus?'artifacts/v163-obs-'+port+'.json':newEffects?'artifacts/v160-obs-'+port+'.json':'artifacts/v010-obs-results.json'),JSON.stringify({passed:results.filter(r=>r.ok).length,total:results.length,log:logFile,results},null,2));if(!newEffects&&!advancedFocus)await fs.writeFile(path.join(root,'artifacts/v010-obs-render-captures.json'),JSON.stringify(renderCaptures,null,2));child.kill();}
 console.log(`RESULT ${results.filter(r=>r.ok).length}/${results.length} passed`);process.exitCode=results.some(r=>!r.ok)?1:0;
