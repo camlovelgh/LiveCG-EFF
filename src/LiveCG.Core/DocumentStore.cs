@@ -5,6 +5,7 @@ namespace LiveCG.Core;
 public static class DocumentStore
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
+    private const int MaxDocumentBytes = 32 * 1024 * 1024;
     public static string DefaultsPath => Path.Combine(Environment.GetEnvironmentVariable("LIVECG_DATA_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductInfo.Name), "defaults.json");
     public static string DataDirectory => Path.GetDirectoryName(DefaultsPath)!;
     public static void Save<T>(string path, T document)
@@ -12,14 +13,22 @@ public static class DocumentStore
         Validate(document); path = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { File.WriteAllText(temporary, JsonSerializer.Serialize(document, Options)); File.Move(temporary, path, true); }
+        try
+        {
+            using (var output=File.Create(temporary))
+            {
+                JsonSerializer.Serialize(output,document,Options);
+                if(output.Length>MaxDocumentBytes)throw new InvalidDataException("작업 파일이 32MB를 초과합니다. 교체 이미지나 마스크의 크기를 줄이세요.");
+            }
+            File.Move(temporary,path,true);
+        }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
     public static T Load<T>(string path)
     {
         try
         {
-            if (new FileInfo(path).Length > 32 * 1024 * 1024) throw new InvalidDataException("작업 파일이 너무 큽니다.");
+            if (new FileInfo(path).Length > MaxDocumentBytes) throw new InvalidDataException("작업 파일이 너무 큽니다.");
             var document = JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) ?? throw new InvalidDataException("빈 설정 파일입니다.");
             Upgrade(document); Validate(document); return document;
         }

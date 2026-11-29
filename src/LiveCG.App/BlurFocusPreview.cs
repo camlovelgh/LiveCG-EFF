@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Input;
 using System.Windows.Threading;
 using LiveCG.Core;
 using SkiaSharp;
@@ -13,17 +16,25 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch _clock = new();
     private readonly Dictionary<Guid, double> _from = new();
+    private readonly Dictionary<Guid, double> _graphicFrom = new();
+    private readonly Dictionary<string, SKImage> _graphics = new();
     private SKImage? _blurred;
     private double _cachedAmount = -1;
     private double _duration = .45;
     private bool _shown;
     private double _blurFrom;
+    private double? _scrub;
+    private int _handleX,_handleY;
+    private SKPoint _dragStart;
+    private NormalizedRect? _dragBounds;
     public bool WholeFrame { get; set; }
     public EffectRegion? BackgroundRegion { get; set; }
     public IReadOnlyList<(EffectRegion Region, BlurFocusStep Step)> Steps { get; set; } = [];
     public double BlurAmount { get; set; }
     public Guid? Active { get; private set; }
     public bool IsClean { get; private set; } = true;
+    public bool EditPlacement { get; set; }
+    public event Action<NormalizedRect>? PlacementChanged;
 
     public BlurFocusPreview(ImageJob job)
     {
@@ -41,24 +52,37 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
             if (Progress >= 1) _timer.Stop();
             InvalidateVisual();
         };
+        MouseLeftButtonDown+=(_,e)=>{if(BeginPlacement(Normalize(e.GetPosition(this)))){CaptureMouse();e.Handled=true;}};
+        MouseMove+=(_,e)=>{if(_dragBounds is not null)MovePlacement(Normalize(e.GetPosition(this)));};
+        MouseLeftButtonUp+=(_,_)=>{if(_dragBounds is not null){EndPlacement();ReleaseMouseCapture();}};
+        LostMouseCapture+=(_,_)=>EndPlacement();
     }
 
     private double SourceRatio { get; }
-    private double Progress => _clock.IsRunning ? Math.Clamp(_clock.Elapsed.TotalSeconds / _duration, 0, 1) : 1;
+    private double Progress => _scrub ?? (_clock.IsRunning ? Math.Clamp(_clock.Elapsed.TotalSeconds / _duration, 0, 1) : 1);
     private double Weight(Guid id, double eased) =>
         _from.GetValueOrDefault(id) * (1 - eased) + (Active == id ? eased : 0);
+    private double GraphicWeight(BlurFocusStep step,double progress)
+    {
+        if(step.Graphic is not { } graphic)return 0;
+        var before=_graphicFrom.GetValueOrDefault(step.RegionId);
+        return Active==step.RegionId?before+(1-before)*graphic.BlendAt(progress):before;
+    }
     private static double Ease(double p) => p * p * (3 - 2 * p);
     private double BlurWeight(double eased) => _blurFrom * (1 - eased) + (IsClean ? 0 : eased);
 
     public void Select(Guid? next, double duration, bool animate, bool clean = false)
     {
         if (_shown && next == Active && clean == IsClean && animate) return;
-        var progress = Ease(Progress);
-        _blurFrom = BlurWeight(progress);
-        var previous = Steps.ToDictionary(step => step.Step.RegionId, step => Weight(step.Step.RegionId, progress));
+        var progress = Progress;
+        var eased=Ease(progress);
+        _blurFrom = BlurWeight(eased);
+        var previous = Steps.ToDictionary(step => step.Step.RegionId, step => (Weight(step.Step.RegionId, eased),GraphicWeight(step.Step,progress)));
         _from.Clear();
-        foreach (var (key, weight) in previous)
-            if (animate && weight > 0) _from.Add(key, weight);
+        _graphicFrom.Clear();
+        foreach (var (key, state) in previous)
+            if (animate && state.Item1 > 0){_from.Add(key,state.Item1);_graphicFrom.Add(key,state.Item2);}
+        _scrub=null;
         Active = next;
         IsClean = clean;
         _shown = true;
@@ -67,6 +91,58 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
         else { _clock.Reset(); _timer.Stop(); }
         InvalidateVisual();
     }
+
+    public void Scrub(Guid id,double progress)
+    {
+        Select(id,.45,false);
+        _from.Clear();_graphicFrom.Clear();_blurFrom=0;
+        _scrub=Math.Clamp(progress,0,1);
+        InvalidateVisual();
+    }
+
+    private SKPoint Normalize(Point point)
+    {
+        var fit=Math.Max(.001,Math.Min(ActualWidth/_image.Width,ActualHeight/_image.Height));
+        var width=_image.Width*fit;var height=_image.Height*fit;
+        return new((float)((point.X-(ActualWidth-width)/2)/width),(float)((point.Y-(ActualHeight-height)/2)/height));
+    }
+
+    private BlurFocusGraphic? ActiveGraphic=>Steps.FirstOrDefault(item=>item.Step.RegionId==Active).Step?.Graphic;
+
+    internal bool BeginPlacement(SKPoint point)
+    {
+        if(!EditPlacement||ActiveGraphic is not { } graphic)return false;
+        var b=graphic.Bounds;
+        var fit=Math.Min(ActualWidth/_image.Width,ActualHeight/_image.Height);
+        var marginX=Math.Min(b.Width/3,8/Math.Max(1,_image.Width*fit));
+        var marginY=Math.Min(b.Height/3,8/Math.Max(1,_image.Height*fit));
+        _handleX=Math.Abs(point.X-b.X)<marginX?-1:Math.Abs(point.X-b.X-b.Width)<marginX?1:0;
+        _handleY=Math.Abs(point.Y-b.Y)<marginY?-1:Math.Abs(point.Y-b.Y-b.Height)<marginY?1:0;
+        if((_handleX==0||_handleY==0)&&(point.X<b.X||point.Y<b.Y||point.X>b.X+b.Width||point.Y>b.Y+b.Height))return false;
+        _dragStart=point;
+        _dragBounds=b;
+        return true;
+    }
+
+    internal void MovePlacement(SKPoint point)
+    {
+        if(_dragBounds is not { } b)return;
+        var dx=point.X-_dragStart.X;var dy=point.Y-_dragStart.Y;
+        if(_handleX==0||_handleY==0)
+        {
+            PlacementChanged?.Invoke(new NormalizedRect(Math.Clamp(b.X+dx,0,1-b.Width),Math.Clamp(b.Y+dy,0,1-b.Height),b.Width,b.Height).Clamp());
+            return;
+        }
+        var baseX=_handleX>0?b.X:b.X+b.Width;
+        var baseY=_handleY>0?b.Y:b.Y+b.Height;
+        var max=Math.Min((_handleX>0?1-baseX:baseX)/b.Width,(_handleY>0?1-baseY:baseY)/b.Height);
+        var sx=_handleX*dx/b.Width;var sy=_handleY*dy/b.Height;
+        var scale=Math.Clamp(1+(Math.Abs(sx)>Math.Abs(sy)?sx:sy),Math.Min(max,Math.Max(.001/b.Width,.001/b.Height)),max);
+        var w=b.Width*scale;var h=b.Height*scale;
+        PlacementChanged?.Invoke(new NormalizedRect(_handleX>0?baseX:baseX-w,_handleY>0?baseY:baseY-h,w,h).Clamp());
+    }
+
+    internal void EndPlacement()=>_dragBounds=null;
 
     protected override void OnPaintSurface(SKPaintSurfaceEventArgs e)
     {
@@ -83,7 +159,8 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
             canvas.Restore();
             return;
         }
-        var eased = Ease(Progress);
+        var progress=Progress;
+        var eased = Ease(progress);
         var amount = BlurAmount * BlurWeight(eased);
         if (amount > 0)
         {
@@ -102,16 +179,41 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
             var weight = Weight(step.RegionId, eased);
             if (weight <= 0) continue;
             var scale = (float)(1 + (step.Scale - 1) * weight);
+            var swap=GraphicWeight(step,progress);
             var bounds = Bounds(region);
             canvas.Save();
             canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
             using var path = PathFor(region);
             canvas.ClipPath(path, antialias: true);
-            using var paint = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(255 * weight)) };
+            using var paint = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(255 * weight*(1-swap))) };
             canvas.DrawImage(_image, 0, 0, paint);
             canvas.Restore();
+            if(swap>0&&step.Graphic is { } graphic)
+            {
+                paint.Color=SKColors.White.WithAlpha((byte)Math.Round(255*weight*swap));
+                canvas.DrawImage(GraphicImage(graphic),graphic.Bounds.Pixels(_image.Width,_image.Height),new SKSamplingOptions(SKFilterMode.Linear),paint);
+            }
         }
         canvas.Restore();
+        if(EditPlacement&&ActiveGraphic is { } selected)
+        {
+            var box=selected.Bounds.Pixels(_image.Width,_image.Height);
+            using var outline=new SKPaint{Color=new SKColor(84,230,185),IsAntialias=true,Style=SKPaintStyle.Stroke,StrokeWidth=2/fit};
+            canvas.DrawRect(box,outline);
+            outline.Style=SKPaintStyle.Fill;
+            foreach(var x in new[]{box.Left,box.Right})
+                foreach(var y in new[]{box.Top,box.Bottom})canvas.DrawRect(SKRect.Create(x-4/fit,y-4/fit,8/fit,8/fit),outline);
+        }
+    }
+
+    private SKImage GraphicImage(BlurFocusGraphic graphic)
+    {
+        if(_graphics.TryGetValue(graphic.Png,out var image))return image;
+        if(_graphics.Count>=4){foreach(var cached in _graphics.Values)cached.Dispose();_graphics.Clear();}
+        using var bitmap=SKBitmap.Decode(graphic.Decode())??throw new InvalidDataException("강조 교체 이미지를 열 수 없습니다.");
+        image=SKImage.FromBitmap(bitmap);
+        _graphics.Add(graphic.Png,image);
+        return image;
     }
 
     private SKRect Bounds(EffectRegion region) => region.Bounds.Pixels(_image.Width, _image.Height);
@@ -137,6 +239,7 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
     {
         _timer.Stop();
         _blurred?.Dispose();
+        foreach(var graphic in _graphics.Values)graphic.Dispose();
         _image.Dispose();
     }
 }

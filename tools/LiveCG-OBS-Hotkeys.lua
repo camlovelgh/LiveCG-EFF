@@ -4,8 +4,12 @@ local actions = {
     {id = "livecg.focus.next", label = "LiveCG: 다음 강조", command = "focusNext"},
     {id = "livecg.focus.previous", label = "LiveCG: 이전 강조", command = "focusPrevious"},
     {id = "livecg.focus.blur", label = "LiveCG: 전체 블러", command = "focusReset"},
-    {id = "livecg.focus.home", label = "LiveCG: 처음부터 (원본)", command = "focusHome"}
+    {id = "livecg.focus.home", label = "LiveCG: 처음부터 (원본)", command = "focusHome"},
+    {id = "livecg.focus.reverse", label = "LiveCG: 역순 시작", command = "focusReverse"}
 }
+for slot = 1, 9 do
+    table.insert(actions, {id = "livecg.focus.direct." .. slot, label = "LiveCG: 강조 " .. slot .. " 직접 호출", command = "focusDirect" .. slot})
+end
 
 
 -- Browser textures contain premultiplied sRGB. Default scene blending can darken
@@ -112,7 +116,7 @@ local function send(command)
 end
 
 function script_description()
-    return "LiveCG-EFF OBS 단축키 v1.2 | SunjooAn<br>OBS 32·33용. 프로그램 화면에 활성화된 LiveCG 순차 블러 강조를 제어합니다.<br>설정 → 단축키에서 LiveCG 항목에 키를 한 번만 지정하세요.<br>LiveCG 투명 경계를 자동 보정합니다 (앱 v1.5.11)."
+    return "LiveCG-EFF OBS 단축키 v1.3 | SunjooAn<br>OBS 32·33용. 프로그램 화면에 활성화된 순차 블러 강조와 역순 시작, 강조 1~9 직접 호출을 제어합니다.<br>설정 → 단축키에서 LiveCG 항목에 키를 지정하세요.<br>LiveCG 투명 경계를 자동 보정합니다."
 end
 
 local function on_press(command)
