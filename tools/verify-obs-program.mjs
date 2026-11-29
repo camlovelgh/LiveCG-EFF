@@ -25,7 +25,7 @@ if(blurFocus){
     const scenes=path.join(config,'basic/scenes');
     await fs.mkdir(scenes,{recursive:true});
     const settings={};
-    for(const [action,key] of Object.entries({reverse:'F6','direct.1':'F7','direct.3':'F8',next:'F9',previous:'F10',blur:'F11',home:'F12'})){
+    for(const [action,key] of Object.entries({'direct.1':'F7','direct.3':'F8',next:'F9',previous:'F10',blur:'F11',home:'F12'})){
         settings['livecg.focus.'+action]=[{key:'OBS_KEY_'+key}];
     }
     await fs.writeFile(path.join(scenes,collection+'.json'),JSON.stringify({
@@ -213,13 +213,18 @@ async function verifyBlurFocus(){
     await ready(s=>s?.programActive===true&&settled(-2,s));
     if(advancedFocus){
         const directKeys=Array.from({length:9},(_,i)=>'direct.'+(i+1));
-        check(['reverse',...directKeys].every(action=>hotkeys.includes('livecg.focus.'+action)), 'reverse and nine direct hotkeys registered in OBS');
-        await key('F9');await ready(s=>settled(0,s)&&s.focusDirection===1);
+        check(!hotkeys.includes('livecg.focus.reverse')&&directKeys.every(action=>hotkeys.includes('livecg.focus.'+action)), 'only the dedicated reverse hotkey was removed');
+        await key('F10');await ready(s=>settled(2,s));
+        await key('F9');await ready(s=>settled(-2,s));
+        check(true,'previous after scene transition starts at the last entry and next returns to clean');
+        await key('F9');await ready(s=>settled(0,s));
         check(true,'next starts at the first entry in the authored order');
-        await key('F6');await ready(s=>settled(2,s)&&s.focusDirection===-1);
-        await key('F9');await ready(s=>s.focusIndex===1&&s.focusGraphic===0);
+        await key('F10');await ready(s=>settled(-2,s));
+        await key('F10');await ready(s=>settled(2,s));
+        await key('F10');await ready(s=>s?.focusIndex===1&&s.focusWeights[1]>.8&&s.focusWeights[1]<1&&s.focusGraphic===0);
+        await ready(s=>settled(1,s)&&s.focusGraphic>0&&s.focusGraphic<1);
         await ready(s=>settled(1,s)&&s.focusGraphic===1);
-        check(true,'reverse starts at the last entry and proceeds backward with a delayed image transition');
+        check(true,'previous follows authored order and the ten-frame graphic mix starts after zoom reaches full size');
         async function checkGraphic(color,description){
             let sample;
             for(let i=0;i<12;i++){
@@ -234,10 +239,13 @@ async function verifyBlurFocus(){
             check(false,description+' pixel was '+sample);
         }
         await checkGraphic([0,255,255],'cyan replacement renders over blur');
+        await key('F9');await ready(s=>settled(2,s));
+        check(true,'next immediately moves forward from the current entry during a reverse sequence');
         await key('F8');await ready(s=>settled(0,s));
         await key('F7');await ready(s=>settled(1,s)&&s.focusGraphic===1);
-        check(true,'direct slots 3 and 1 target their original regions after reordering');
-        await key('F12');await ready(s=>settled(-2,s)&&s.focusDirection===1);
+        check(true,'different direct hotkey switches to its own region after reordering');
+        await key('F7');await ready(s=>settled(-2,s));
+        check(true,'pressing the same direct hotkey again returns to clean');
         const revision=(await latest()).revision;
         const refresh=spawnSync(path.join(root,'.tools/dotnet/dotnet.exe'),[
             path.join(root,'tests/LiveCG.Verify/bin/Release/net10.0/LiveCG.Verify.dll'),root,'--refresh-focus-graphic'
@@ -287,6 +295,12 @@ async function verifyBlurFocus(){
         await key('F9');await ready(s=>settled(0,s));
         await key('F12');await ready(s=>settled(-2,s)&&s.phase==='반복'&&s.time>1.55&&s.time<2);
         check(true,'existing Home key also returns to repeat');
+        await key('F10');await ready(s=>settled(2,s));
+        await key('F9');await ready(s=>settled(-2,s)&&s.phase==='반복'&&s.time>1.55&&s.time<2);
+        check(true,'taking one step backward and then forward restores the repeat without replaying the entrance');
+        await key('F7');await ready(s=>settled(0,s));
+        await key('F7');await ready(s=>settled(-2,s)&&s.phase==='반복'&&s.time>1.55&&s.time<2);
+        check(true,'toggling a direct hotkey restores the repeat without replaying the entrance');
         return;
     }
     await request('SetCurrentPreviewScene',{sceneName:otherScene});
@@ -469,5 +483,5 @@ try{
     let restReady=false;for(let i=0;i<100;i++){if((await fs.readFile(logFile,'utf8')).includes('[V1-REST]')){restReady=true;break;}await sleep(100);}check(restReady,'actual OBS loads named-entry package and reaches the rest phase');await sleep(150);
     const restShot=await request('GetSourceScreenshot',{sourceName:'V1 Original Rest',imageFormat:'png',imageWidth:160,imageHeight:100}),restActual=path.join(restDir,'actual-obs-rest.png');await fs.writeFile(restActual,Buffer.from(restShot.imageData.split(',')[1],'base64'));renderCaptures.push({package:'Actual OBS v1 original rest',premultiplied:true,time:1.8,expected:path.join(restDir,'original.png'),actual:restActual});check(restShot.imageData.startsWith('data:image/png;base64,'),'actual OBS rest captured for exact source comparison');
 }}}catch(error){check(false,error.stack);}
-finally{if(ws)ws.close();await fs.writeFile(path.join(root,advancedFocus?'artifacts/v163-obs-'+port+'.json':newEffects?'artifacts/v160-obs-'+port+'.json':'artifacts/v010-obs-results.json'),JSON.stringify({passed:results.filter(r=>r.ok).length,total:results.length,log:logFile,results},null,2));if(!newEffects&&!advancedFocus)await fs.writeFile(path.join(root,'artifacts/v010-obs-render-captures.json'),JSON.stringify(renderCaptures,null,2));child.kill();}
+finally{if(ws)ws.close();await fs.writeFile(path.join(root,advancedFocus?'artifacts/focus-obs-'+port+'.json':newEffects?'artifacts/v160-obs-'+port+'.json':'artifacts/v010-obs-results.json'),JSON.stringify({passed:results.filter(r=>r.ok).length,total:results.length,log:logFile,results},null,2));if(!newEffects&&!advancedFocus)await fs.writeFile(path.join(root,'artifacts/v010-obs-render-captures.json'),JSON.stringify(renderCaptures,null,2));child.kill();}
 console.log(`RESULT ${results.filter(r=>r.ok).length}/${results.length} passed`);process.exitCode=results.some(r=>!r.ok)?1:0;

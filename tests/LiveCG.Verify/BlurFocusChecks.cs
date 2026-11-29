@@ -63,7 +63,7 @@ internal static class BlurFocusChecks
             graphicBitmap.Erase(color);
             using var graphicImage=SKImage.FromBitmap(graphicBitmap);
             using var png=graphicImage.Encode(SKEncodedImageFormat.Png,100);
-            return new("외부 이미지.png",Convert.ToBase64String(png.ToArray()),new(.75,.75,.20,.2),.6,.3);
+            return new("외부 이미지.png", Convert.ToBase64String(png.ToArray()), new(.75,.75,.20,.2));
         }
         var forwardSlots=BlurFocus.AssignSlots(job.BlurFocus!.Steps);
         var enhanced=restored.Snapshot();
@@ -76,9 +76,22 @@ internal static class BlurFocusChecks
             throw new InvalidDataException("Direct slots changed after sorting.");
         var enhancedProject=Path.Combine(enhancedFolder,"교체.livecg.json");
         DocumentStore.Save(enhancedProject,new ProjectDocument{Jobs=[enhanced]});
+        var legacy = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(enhancedProject))!;
+        var legacyGraphic = legacy["Jobs"]![0]!["BlurFocus"]!["Steps"]![1]!["Graphic"]!.AsObject();
+        legacyGraphic.Remove("MixFrames");
+        legacyGraphic["Start"] = .6;
+        legacyGraphic["Fade"] = .3;
+        File.WriteAllText(enhancedProject, legacy.ToJsonString());
         enhanced=DocumentStore.Load<ProjectDocument>(enhancedProject).Jobs.Single();
-        if(enhanced.BlurFocus!.Steps[1].Graphic is not { } saved||saved.BlendAt(.5)!=0||saved.BlendAt(1)!=1)
-            throw new InvalidDataException("Graphic transition did not round-trip.");
+        if (enhanced.BlurFocus!.Steps[1].Graphic is not { MixFrames: 10 } saved)
+            throw new InvalidDataException("A legacy graphic did not receive the default ten-frame mix.");
+        foreach (var fps in new[] {24, 30, 60})
+        {
+            var zoom = enhanced.BlurFocus.Seconds;
+            var midpoint = saved.BlendAt(zoom + 5d / fps, zoom, fps);
+            if (saved.BlendAt(zoom, zoom, fps) != 0 || Math.Abs(midpoint - .5) > .0001 || saved.BlendAt(zoom + 10d / fps, zoom, fps) < .9999)
+                throw new InvalidDataException($"The ten-frame mix did not follow the zoom at {fps} fps.");
+        }
         var enhancedEntry=LinkedOutput.SourceTarget(enhanced,"");
         enhanced.OutputPath=enhancedEntry;
         await LinkedOutput.ExportAsync(enhanced,new(),enhancedEntry,default);

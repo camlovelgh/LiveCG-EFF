@@ -3,8 +3,10 @@ using SkiaSharp;
 
 namespace LiveCG.Core;
 
-public sealed record BlurFocusGraphic(string Name, string Png, NormalizedRect Bounds, double Start = .65, double Fade = .25)
+public sealed record BlurFocusGraphic(string Name, string Png, NormalizedRect Bounds, int MixFrames = 10)
 {
+    public const int DefaultMixFrames = 10;
+    public const int MaxMixFrames = 120;
     public const int MaxBytes = 2 * 1024 * 1024;
 
     public byte[] Decode()
@@ -27,14 +29,16 @@ public sealed record BlurFocusGraphic(string Name, string Png, NormalizedRect Bo
     public void Validate()
     {
         if(string.IsNullOrWhiteSpace(Name)||Name.Length>260||Bounds is null||Bounds!=Bounds.Clamp()||
-            !double.IsFinite(Start)||!double.IsFinite(Fade)||Start<0||Start>=1||Fade<=0||Start+Fade>1.000001)
+            MixFrames is < 1 or > MaxMixFrames)
             throw new InvalidDataException("강조 교체 이미지의 위치·크기와 전환 구간을 확인하세요.");
         Decode();
     }
 
-    public double BlendAt(double progress)
+    public double MixSeconds(int fps) => (double)MixFrames / fps;
+
+    public double BlendAt(double elapsed, double zoomSeconds, int fps)
     {
-        var p=Math.Clamp((progress-Start)/Fade,0,1);
+        var p = Math.Clamp((elapsed - zoomSeconds) / MixSeconds(fps), 0, 1);
         return p*p*(3-2*p);
     }
 }
@@ -59,7 +63,6 @@ public sealed record BlurFocus
     public Guid BackgroundId { get; init; }
     public double BlurPixels { get; set; } = 12;
     public bool PlayTimelineBeforeFocus { get; init; }
-    public bool StartReversed { get; init; }
     public double Seconds { get; set; } = .45;
     public List<BlurFocusStep> Steps { get; init; } = [];
 

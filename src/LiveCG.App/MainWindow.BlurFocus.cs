@@ -16,7 +16,7 @@ public partial class MainWindow
         StopPlayback();
         try
         {
-            var editor = new BlurFocusWindow(job, _region?.Id) { Owner = this };
+            var editor = new BlurFocusWindow(job, _region?.Id, ResolvedVideo.Fps) { Owner = this };
             if (editor.ShowDialog() != true) return;
             job.BlurFocus = editor.Result;
             MarkEdited();
