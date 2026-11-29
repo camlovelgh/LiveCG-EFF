@@ -13,6 +13,7 @@ namespace LiveCG.App;
 internal sealed class BlurFocusPreview : SKElement, IDisposable
 {
     private readonly SKImage _image;
+    private readonly int _fps;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch _clock = new();
     private readonly Dictionary<Guid, double> _from = new();
@@ -36,8 +37,9 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
     public bool EditPlacement { get; set; }
     public event Action<NormalizedRect>? PlacementChanged;
 
-    public BlurFocusPreview(ImageJob job)
+    public BlurFocusPreview(ImageJob job, int fps)
     {
+        _fps = fps;
         using var source = SourceImage.Read(job);
         var ratio = Math.Min(1d, 1024d / Math.Max(source.Width, source.Height));
         using var scaled = new SKBitmap(Math.Max(1, (int)Math.Round(source.Width * ratio)),
@@ -49,7 +51,7 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
         SourceRatio = ratio;
         _timer.Tick += (_, _) =>
         {
-            if (Progress >= 1) _timer.Stop();
+            if (Elapsed >= TotalDuration) _timer.Stop();
             InvalidateVisual();
         };
         MouseLeftButtonDown+=(_,e)=>{if(BeginPlacement(Normalize(e.GetPosition(this)))){CaptureMouse();e.Handled=true;}};
@@ -59,14 +61,17 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
     }
 
     private double SourceRatio { get; }
-    private double Progress => _scrub ?? (_clock.IsRunning ? Math.Clamp(_clock.Elapsed.TotalSeconds / _duration, 0, 1) : 1);
+    private double TotalDuration => _duration + (ActiveGraphic?.MixSeconds(_fps) ?? 0);
+    private double Elapsed => _scrub ?? (_clock.IsRunning ? _clock.Elapsed.TotalSeconds : TotalDuration);
+    private double MotionEase(double elapsed) => Ease(Math.Clamp(elapsed / _duration, 0, 1));
     private double Weight(Guid id, double eased) =>
         _from.GetValueOrDefault(id) * (1 - eased) + (Active == id ? eased : 0);
-    private double GraphicWeight(BlurFocusStep step,double progress)
+    private double GraphicWeight(BlurFocusStep step, double elapsed, double motionEase)
     {
         if(step.Graphic is not { } graphic)return 0;
         var before=_graphicFrom.GetValueOrDefault(step.RegionId);
-        return Active==step.RegionId?before+(1-before)*graphic.BlendAt(progress):before;
+        if (Active != step.RegionId) return before;
+        return elapsed <= _duration ? before * (1 - motionEase) : graphic.BlendAt(elapsed, _duration, _fps);
     }
     private static double Ease(double p) => p * p * (3 - 2 * p);
     private double BlurWeight(double eased) => _blurFrom * (1 - eased) + (IsClean ? 0 : eased);
@@ -74,10 +79,10 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
     public void Select(Guid? next, double duration, bool animate, bool clean = false)
     {
         if (_shown && next == Active && clean == IsClean && animate) return;
-        var progress = Progress;
-        var eased=Ease(progress);
+        var elapsed = Elapsed;
+        var eased = MotionEase(elapsed);
         _blurFrom = BlurWeight(eased);
-        var previous = Steps.ToDictionary(step => step.Step.RegionId, step => (Weight(step.Step.RegionId, eased),GraphicWeight(step.Step,progress)));
+        var previous = Steps.ToDictionary(step => step.Step.RegionId, step => (Weight(step.Step.RegionId, eased), GraphicWeight(step.Step, elapsed, eased)));
         _from.Clear();
         _graphicFrom.Clear();
         foreach (var (key, state) in previous)
@@ -92,11 +97,11 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
         InvalidateVisual();
     }
 
-    public void Scrub(Guid id,double progress)
+    public void Scrub(Guid id, double duration, double progress)
     {
-        Select(id,.45,false);
+        Select(id, duration, false);
         _from.Clear();_graphicFrom.Clear();_blurFrom=0;
-        _scrub=Math.Clamp(progress,0,1);
+        _scrub = Math.Clamp(progress, 0, 1) * TotalDuration;
         InvalidateVisual();
     }
 
@@ -154,13 +159,13 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
         canvas.Scale(fit);
         canvas.SaveLayer();
         canvas.DrawImage(_image, 0, 0);
-        if ((!WholeFrame && BackgroundRegion is null) || !_shown || (IsClean && Progress >= 1))
+        var elapsed = Elapsed;
+        if ((!WholeFrame && BackgroundRegion is null) || !_shown || (IsClean && elapsed >= _duration))
         {
             canvas.Restore();
             return;
         }
-        var progress=Progress;
-        var eased = Ease(progress);
+        var eased = MotionEase(elapsed);
         var amount = BlurAmount * BlurWeight(eased);
         if (amount > 0)
         {
@@ -179,20 +184,28 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
             var weight = Weight(step.RegionId, eased);
             if (weight <= 0) continue;
             var scale = (float)(1 + (step.Scale - 1) * weight);
-            var swap=GraphicWeight(step,progress);
+            var swap = GraphicWeight(step, elapsed, eased);
             var bounds = Bounds(region);
-            canvas.Save();
-            canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
-            using var path = PathFor(region);
-            canvas.ClipPath(path, antialias: true);
-            using var paint = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(255 * weight*(1-swap))) };
-            canvas.DrawImage(_image, 0, 0, paint);
-            canvas.Restore();
-            if(swap>0&&step.Graphic is { } graphic)
+            var mixing = swap is > 0 and < 1;
+            if (mixing) canvas.SaveLayer();
+            using var paint = new SKPaint();
+            if (swap < 1)
             {
-                paint.Color=SKColors.White.WithAlpha((byte)Math.Round(255*weight*swap));
+                canvas.Save();
+                canvas.Scale(scale, scale, bounds.MidX, bounds.MidY);
+                using var path = PathFor(region);
+                canvas.ClipPath(path, antialias: true);
+                paint.Color = SKColors.White.WithAlpha((byte)Math.Round(255 * weight * (1 - swap)));
+                canvas.DrawImage(_image, 0, 0, paint);
+                canvas.Restore();
+            }
+            if (swap > 0 && step.Graphic is { } graphic)
+            {
+                paint.Color = SKColors.White.WithAlpha((byte)Math.Round(255 * weight * swap));
+                if (mixing) paint.BlendMode = SKBlendMode.Plus;
                 canvas.DrawImage(GraphicImage(graphic),graphic.Bounds.Pixels(_image.Width,_image.Height),new SKSamplingOptions(SKFilterMode.Linear),paint);
             }
+            if (mixing) canvas.Restore();
         }
         canvas.Restore();
         if(EditPlacement&&ActiveGraphic is { } selected)

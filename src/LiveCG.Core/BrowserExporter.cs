@@ -74,12 +74,12 @@ public sealed class BrowserExporter
             {
                 var name="focus-"+step.RegionId.ToString("N")+".png";
                 await File.WriteAllBytesAsync(Path.Combine(directory,"assets",name),replacement.Decode(),token);
-                graphic=new { Image="assets/"+name,replacement.Bounds,replacement.Start,replacement.Fade };
+                graphic=new { Image="assets/"+name,replacement.Bounds,replacement.MixFrames };
             }
             steps.Add(new {step.RegionId,step.Strength,step.Scale,step.DirectSlot,Graphic=graphic});
         }
         return new {settings.WholeFrame,settings.BackgroundId,settings.BlurPixels,settings.Seconds,
-            settings.PlayTimelineBeforeFocus,settings.StartReversed,Steps=steps};
+            settings.PlayTimelineBeforeFocus,Steps=steps};
     }
     private static string Guide(ImageJob job,VideoOptions video)=>$"""
         LiveCG-EFF v{ProductInfo.Version} · 제작자 SunjooAn
