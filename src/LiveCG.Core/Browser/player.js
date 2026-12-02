@@ -10,13 +10,13 @@
     const plan = data.plan, fps = data.fps;
     const A = plan.introFrames / fps, B = plan.loopEndFrame / fps, END = plan.endFrame / fps, LOOP = B - A;
     const REST=(plan.restFrames??0)/fps, CYCLE=LOOP+REST;
-    const entrances = new Set(["FadeIn", "RiseIn", "ZoomIn", "ZoomOutIn", "WipeRight", "WipeFromRight", "WipeFromTop", "WipeFromBottom", "FallIn", "Typewriter", "Fragments", "TearIn", "CardFlip", "InkSpread", "FocusPull", "EchoTrail", "CenterCurtain", "VenetianShutter", "IrisOpen", "CharacterRotateRise", "SplitConverge", "TileAssemble"]);
-    const revealEntrances = new Set(["CardFlip", "InkSpread", "FocusPull", "EchoTrail", "CenterCurtain", "VenetianShutter", "IrisOpen", "CharacterRotateRise", "SplitConverge", "TileAssemble"]);
-    const needsLayer = k => entrances.has(k) || ["Zoom", "Bounce", "Shake", "Float", "DigitRoll", "UserMotion", "PopReturn", "Squash", "Blink", "Wave"].includes(k);
+    const entrances = new Set(["FadeIn", "RiseIn", "ZoomIn", "ZoomOutIn", "WipeRight", "WipeFromRight", "WipeFromTop", "WipeFromBottom", "FallIn", "Typewriter", "Fragments", "TearIn", "CardFlip", "InkSpread", "FocusPull", "EchoTrail", "CenterCurtain", "VenetianShutter", "IrisOpen", "CharacterRotateRise", "SplitConverge", "TileAssemble", "StampImpact", "SpringDigitDrop", "SideTabSlide"]);
+    const revealEntrances = new Set(["CardFlip", "InkSpread", "FocusPull", "EchoTrail", "CenterCurtain", "VenetianShutter", "IrisOpen", "CharacterRotateRise", "SplitConverge", "TileAssemble", "SpringDigitDrop"]);
+    const needsLayer = k => entrances.has(k) || ["Zoom", "Bounce", "Shake", "Float", "DigitRoll", "UserMotion", "PopReturn", "Squash", "Blink", "Wave", "HeartbeatPulse"].includes(k);
     const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
     const image = name => images.get(name);
-    const power = c => ({VeryWeak:.18,Weak:.55,Medium:1,Strong:1.65,VeryStrong:2.4}[c.options.strength] ?? 1);
-    const holds = k => ["TravelRoute", "StrikeThrough", "PaperCorner"].includes(k);
+    const power = c => ({VeryWeak:.18,Weak:.55,Medium:1,Strong:1.65,VeryStrong:2.4}[c.options.strength] ?? 1) * (c.options.strengthScale ?? 1);
+    const holds = k => ["TravelRoute", "StrikeThrough", "PaperCorner", "MarkerSwipe", "UrgencyGauge"].includes(k);
     const retired = new Set(["Sparkle", "Highlight", "Underline"]);
     const newEffects = new Set(data.newEffects ?? []);
     const blank = (key, w, h) => {
@@ -48,6 +48,11 @@
         if(kind==="TileAssemble"){
             const columns=6,rows=4,total=columns*rows;
             for(let row=0;row<rows;row++)for(let column=0;column<columns;column++){const index=row*columns+column,order=(index*17+5)%total,start=order/total*.48,local=clamp((p-start)/.52);if(local<=0)continue;const eased=1-(1-local)**3,l=column*w/columns,r=(column+1)*w/columns,t=row*h/rows,b=(row+1)*h/rows,tw=r-l,th=b-t,dx=((order*13%11)-5)*w*.045*pow*(1-eased),dy=((order*7%9)-4)*h*.075*pow*(1-eased),rotation=((order%2===0)?-1:1)*(24+(order%4)*5)*(1-eased),sx=Math.max(.025,Math.sin((.08+.92*eased)*Math.PI*.5));x.save();x.globalAlpha=alpha*eased;x.translate(left+l+tw*.5+dx,top+t+th*.5+dy);x.rotate(rotation*Math.PI/180);x.scale(sx,.78+.22*eased);x.drawImage(source,l,t,tw,th,-tw*.5,-th*.5,tw,th);x.restore();}
+            return;
+        }
+        if(kind==="SpringDigitDrop"){
+            const count=clamp(Math.round(w/Math.max(1,h*.58)),1,16);
+            for(let i=0;i<count;i++){const start=i/count*.45,local=clamp((p-start)/.55);if(local<=0)continue;const overshoot=local>=.999?1:1-Math.exp(-6.5*local)*Math.cos(local*Math.PI*2.5),l=i*w/count,r=(i+1)*w/count,cw=r-l,offsetY=-(1-overshoot)*h*(.75+.3*pow);x.save();x.globalAlpha=alpha*clamp(local*3.5);x.drawImage(source,l,0,cw,h,left+l,top+offsetY,cw,h);x.restore();}
             return;
         }
         if(kind==="FocusPull"){
@@ -170,7 +175,7 @@
             if (time < c.start) continue;
             const p = progress(c, time), k = c.options.kind, pow = power(c), speed = c.options.speed, envelope = Math.sin(Math.PI * p) ** 2;
             if (entrances.has(k)) {
-                const ease = 1 - (1 - p ** (1 / speed)) ** 3; if(!["WipeRight","WipeFromRight","WipeFromTop","WipeFromBottom","Typewriter"].includes(k)&&!revealEntrances.has(k))s.alpha *= ease;
+                const q = clamp(p ** (1 / speed)), ease = 1 - (1 - q) ** 3; if(!["WipeRight","WipeFromRight","WipeFromTop","WipeFromBottom","Typewriter","StampImpact","SideTabSlide"].includes(k)&&!revealEntrances.has(k))s.alpha *= ease;
                 if(time<c.start+c.duration&&rasterKinds.has(k))s.reveal=true;
                 if (k === "RiseIn") s.y += (1 - ease) * bounds.height * (.65 + .4 * pow);
                 if (k === "FallIn") s.y -= (1 - ease) * bounds.height * (.65 + .4 * pow);
@@ -181,8 +186,21 @@
                 if (k === "Typewriter" && time < c.start + c.duration) s.typewriter=true;
                 if (k === "ZoomIn") s.scale *= .12 + .88 * ease;
                 if (k === "ZoomOutIn") s.scale *= 1 + (1 - ease) * (.4 + .45 * pow);
+                if (k === "StampImpact") {
+                    if (q < .38) { const t = q / .38, slam = t * t * t; s.scale *= 1 + (.75 + .35 * pow) * (1 - slam); s.angle += -9 * (1 - slam); s.alpha *= clamp(t * 2.2); }
+                    else { const settle = (q - .38) / .62, damp = Math.exp(-6 * settle); s.scale *= 1 - .08 * pow * Math.sin(settle * Math.PI * 3) * damp; s.x += Math.sin(settle * Math.PI * 10) * bounds.width * .018 * pow * damp; s.y += Math.cos(settle * Math.PI * 8) * bounds.height * .025 * pow * damp; }
+                }
+                if (k === "SideTabSlide") {
+                    const c1 = 1.70158, c3 = c1 + 1, backOut = 1 + c3 * (q - 1) ** 3 + c1 * (q - 1) ** 2;
+                    s.x -= (1 - backOut) * bounds.width * (.9 + .25 * pow); s.alpha *= clamp(q * 2.5);
+                }
             } else if (time < c.start + c.duration) {
                 if (k === "Zoom") s.scale *= 1 + .23 * pow * Math.sin(p * Math.PI * speed) ** 2;
+                if (k === "HeartbeatPulse") {
+                    const cyc = (p * speed) % 1;
+                    const beat = cyc < .22 ? .11 * Math.sin(cyc / .22 * Math.PI) : cyc >= .26 && cyc < .52 ? .17 * Math.sin((cyc - .26) / .26 * Math.PI) : 0;
+                    s.scale *= 1 + beat * pow;
+                }
                 if (k === "PopReturn") { const pop=1+(bannerPopScale((p*speed)%1)-1)*pow; s.sx*=pop; s.sy*=pop; }
                 if (k === "Squash") { const [sx,sy]=bannerSquash((p*speed)%1); s.sx*=1+(sx-1)*pow; s.sy*=1+(sy-1)*pow; }
                 if (k === "Wave") s.reveal=true;
@@ -302,8 +320,50 @@
             x.save();x.clip(outline,"evenodd");x.lineCap="round";
             for(let i=0;i<4;i++){const base=w*(.2+i*.2),phase=p*2.4+i*1.7,lift=((p*1.3+i*.19)%1)*h*.32;x.beginPath();x.moveTo(base,h);x.bezierCurveTo(base-w*.09,h*.72-lift,base+w*.09,h*.44-lift,base+Math.sin(phase)*w*.06,h*.14-lift);x.strokeStyle=tint(c,245,249,255,.145*opacity*(.45+.55*Math.sin(p*Math.PI+i)**2));x.lineWidth=Math.max(2,h*.035*pow);x.filter=`blur(${Math.max(1,h*.025)}px)`;x.stroke();}
             x.filter="none";x.restore();
+        } else if (k === "StampImpact") {
+            const q=clamp(p**(1/c.options.speed));
+            if(q>=.34&&q<.92){const ring=(q-.34)/.58,pad=ring*Math.min(w,h)*.26*pow,rad=Math.min(w,h)*.16+pad*.5;x.strokeStyle=tint(c,255,225,110,220/255*(1-ring)*opacity);x.lineWidth=Math.max(2,Math.min(w,h)*.055*pow*(1-ring*.5));x.beginPath();x.roundRect(-pad,-pad,w+pad*2,h+pad*2,rad);x.stroke();}
+        } else if (k === "HeartbeatPulse") {
+            const cyc=(p*c.options.speed)%1,beat=cyc<.22?Math.sin(cyc/.22*Math.PI):cyc>=.26&&cyc<.52?Math.sin((cyc-.26)/.26*Math.PI):0;
+            if(beat>.01){x.strokeStyle=tint(c,255,95,122,200/255*beat*opacity);x.lineWidth=Math.max(2.5,h*.055*pow);x.filter=`blur(${Math.max(2,h*.09*pow)}px)`;x.stroke(outline);x.filter="none";}
+        } else if (k === "MarkerSwipe") {
+            const ease=1-(1-p)**3,topY=h*(.62-.08*clamp(pow-1,0,1.5)),barH=Math.max(4,h*.34*clamp(.7+.3*pow,.5,1.3)),fillW=w*ease,slant=Math.min(w*.06,barH*.35);
+            x.fillStyle=tint(c,255,232,64,135/255*opacity);x.beginPath();x.moveTo(0,topY+barH);x.lineTo(slant,topY);x.lineTo(Math.max(slant,fillW),topY);x.lineTo(Math.max(0,fillW-slant),topY+barH);x.closePath();x.fill();
+        } else if (k === "NeonBorderChase") {
+            const phase=(p*c.options.speed)%1,strokeW=Math.max(2.5,Math.min(w,h)*.055*pow),segs=22,tail=.24;
+            x.lineCap="round";x.lineJoin="round";
+            for(let comet=0;comet<2;comet++){
+                const head=(phase+comet*.5)%1;
+                for(let s=0;s<segs;s++){const f0=s/segs,f1=(s+1)/segs,a0=perimeterPoint(r,w,h,(head-tail*(1-f0)+1)%1),a1=perimeterPoint(r,w,h,(head-tail*(1-f1)+1)%1);x.lineWidth=strokeW*(.35+.65*f1);x.strokeStyle=tint(c,96,245,255,245/255*f1*f1*opacity);x.beginPath();x.moveTo(a0[0],a0[1]);x.lineTo(a1[0],a1[1]);x.stroke();}
+                const tip=perimeterPoint(r,w,h,head);x.fillStyle=`rgba(255,255,255,${clamp(245/255*opacity)})`;x.beginPath();x.arc(tip[0],tip[1],strokeW*.65,0,Math.PI*2);x.fill();
+            }
+        } else if (k === "UrgencyGauge") {
+            const ease=1-(1-p)**2.4,minH=Math.min(4,h),barH=clamp(h*.15*pow,minH,Math.max(minH,h*.36)),barY=h-barH,rad=barH*.5,fillW=Math.max(barH,w*ease);
+            x.fillStyle=`rgba(15,25,36,${clamp(175/255*opacity)})`;x.beginPath();x.roundRect(0,barY,w,barH,rad);x.fill();
+            const g=x.createLinearGradient(0,barY,w,barY);g.addColorStop(0,`rgba(255,200,87,${clamp(245/255*opacity)})`);g.addColorStop(1,tint(c,255,86,108,250/255*opacity));
+            x.fillStyle=g;x.beginPath();x.roundRect(0,barY,Math.min(w,fillW),barH,rad);x.fill();
+            if(p<.98){x.fillStyle=`rgba(255,255,255,${clamp(240/255*opacity)})`;x.beginPath();x.arc(Math.max(rad,Math.min(w-rad,fillW)),barY+rad,rad*.75,0,Math.PI*2);x.fill();}
+        } else if (k === "StarTwinkle") {
+            const stars=[[.12,.22],[.88,.20],[.50,.14],[.20,.80],[.84,.78]],maxR=Math.max(5,Math.min(w,h)*.19*pow);
+            for(let i=0;i<stars.length;i++){
+                const local=(p*c.options.speed*1.4+i*.23)%1;let bloom=Math.sin(local*Math.PI);bloom*=bloom;if(bloom<.04)continue;
+                const sx=stars[i][0]*w,sy=stars[i][1]*h,rad=maxR*(.35+.65*bloom),inner=rad*.22;
+                x.save();x.translate(sx,sy);x.rotate(local*45*Math.PI/180);x.beginPath();
+                for(let j=0;j<8;j++){const ang=j*Math.PI/4,rr=j%2===0?rad:inner,px=Math.cos(ang)*rr,py=Math.sin(ang)*rr;j?x.lineTo(px,py):x.moveTo(px,py);}
+                x.closePath();x.fillStyle=tint(c,255,246,196,235/255*bloom*opacity);x.fill();
+                x.fillStyle=`rgba(255,255,255,${clamp(250/255*bloom*opacity)})`;x.beginPath();x.arc(0,0,inner*.9,0,Math.PI*2);x.fill();x.restore();
+            }
         }
         x.restore();
+    }
+    function perimeterPoint(r,w,h,t){
+        t=((t%1)+1)%1;
+        if(r.shape==="Ellipse"){const a=t*Math.PI*2-Math.PI*.5;return [w*.5+Math.cos(a)*w*.5,h*.5+Math.sin(a)*h*.5];}
+        let d=t*2*(w+h);
+        if(d<=w)return [d,0];d-=w;
+        if(d<=h)return [w,d];d-=h;
+        if(d<=w)return [w-d,h];d-=w;
+        return [0,h-d];
     }
     function tint(c,r,g,b,a){const s=c.options.color;if(s){const hex=s.replace('#','');if(hex.length===8){a*=parseInt(hex.slice(0,2),16)/255;r=parseInt(hex.slice(2,4),16);g=parseInt(hex.slice(4,6),16);b=parseInt(hex.slice(6,8),16);}else if(hex.length===6){r=parseInt(hex.slice(0,2),16);g=parseInt(hex.slice(2,4),16);b=parseInt(hex.slice(4,6),16);}}return `rgba(${r},${g},${b},${clamp(a)})`;}
     function digits(x, r, a, clips, time, prepared = null) {

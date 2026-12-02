@@ -1,0 +1,32 @@
+{
+  "SchemaVersion": 1,
+  "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2001",
+  "Name": "세로 라방 · 도장 쾅 + 빛 스윕",
+  "Category": "세로방송 라이브커머스",
+  "Description": "특가·단독 배지가 도장처럼 강하게 찍힌 뒤 빛 스윕으로 시선을 유지합니다.",
+  "Favorite": false,
+  "IsNew": true,
+  "ThumbnailPng": "",
+  "Clips": [
+    {
+      "Section": "Intro",
+      "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2101",
+      "Start": 0,
+      "Duration": 0.7,
+      "Options": { "Kind": "StampImpact", "Strength": "Medium", "Speed": 1.1 },
+      "Enabled": true,
+      "Loop": false,
+      "LoopPeriod": 1
+    },
+    {
+      "Section": "Loop",
+      "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2102",
+      "Start": 0.7,
+      "Duration": 1.3,
+      "Options": { "Kind": "Sweep", "Strength": "Strong", "Speed": 1 },
+      "Enabled": true,
+      "Loop": true,
+      "LoopPeriod": 1.3
+    }
+  ]
+}

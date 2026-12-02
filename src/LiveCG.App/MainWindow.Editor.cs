@@ -19,6 +19,7 @@ public partial class MainWindow
     private double _defaultLoopPeriod=1;
     private MotionDefinition? _defaultMotion;
     private string? _gestureJson;
+    private EditorState? _gestureBefore;
     private sealed record QualityChoice(string Name,int Crf){public override string ToString()=>Name;}
     private static readonly QualityChoice[] Qualities=[new("최고 화질",10),new("고화질 (권장)",18),new("균형",24),new("작은 파일",30)];
 
@@ -26,11 +27,28 @@ public partial class MainWindow
     private void ResetHistory(){_history.Reset(CaptureState());UpdateHistoryButtons();}
     private void RecordEdit(){if(!_restoring&&!_loading&&!_gestureActive){_history.Record(CaptureState());UpdateHistoryButtons();}}
     private void UpdateHistoryButtons(){UndoButton.IsEnabled=!_busy&&_history.CanUndo;RedoButton.IsEnabled=!_busy&&_history.CanRedo;}
-    private void BeginGesture(){if(_restoring)return;RecordEdit();_gestureJson=CaptureState().Json;_gestureActive=true;_gestureDirtyBefore=_dirty;}
+    private void BeginGesture()
+    {
+        if(_restoring)return;
+        var snapshot=CaptureState();
+        if(!_loading&&!_gestureActive){_history.Record(snapshot);UpdateHistoryButtons();}
+        _gestureBefore=snapshot;_gestureJson=snapshot.Json;_gestureActive=true;_gestureDirtyBefore=_dirty;
+    }
     private void EndGesture(bool commit)
     {
         _gestureActive=false;
-        if(commit&&_gestureJson!=CaptureState().Json)MarkEdited();else _dirty=_gestureDirtyBefore;
+        var before=_gestureBefore;_gestureBefore=null;
+        if(commit)
+        {
+            var current=CaptureState();
+            if(_gestureJson!=current.Json){_dirty=true;Preview.ModelChanged();if(!_restoring&&!_loading){_history.Record(current);UpdateHistoryButtons();}}
+            else _dirty=_gestureDirtyBefore;
+        }
+        else
+        {
+            _dirty=_gestureDirtyBefore;
+            if(before is not null&&CaptureState().Json!=before.Json)RestoreEdit(before);
+        }
         _gestureJson=null;
         RefreshRegionList();LoadClipFields();LoadGroupFields();RefreshTimeline();UpdateSelectionLabel();UpdateHistoryButtons();
     }
@@ -76,6 +94,7 @@ public partial class MainWindow
     {
         if(_busy)return;
         if(_maskClipboard is not null&&_region is not null){if(_region.Masks.Count>=100)return;var mask=_maskClipboard.Copy();mask.Start=_time;mask.Validate();_region.Masks.Add(mask);SelectMask(_region,mask);MarkEdited();return;}
+        if((_region is null||_clipboard is null)&&HasLayerClipboard&&_current is not null){PasteLayers();return;}
         if(_busy||_region is null||_clipboard is null)return;
         try
         {
@@ -119,15 +138,57 @@ public partial class MainWindow
         }
         return false;
     }
+    private static Key ActualKey(KeyEventArgs e)=>e.Key==Key.ImeProcessed?e.ImeProcessedKey:e.Key==Key.System?e.SystemKey:e.Key;
+    private bool ShouldRouteSpaceToPreview(DependencyObject? focus)
+    {
+        if(_busy||IsTextEditing(focus))return false;
+        if(focus is ComboBox { IsDropDownOpen:true } or MenuItem)return false;
+        return Preview.IsVisible&&(Preview.IsSpaceHeld||Preview.IsPanning||ReferenceEquals(focus,Preview)||Preview.IsMouseOver||PreviewPanel.IsMouseOver);
+    }
     private void EditorKeyDown(object sender,KeyEventArgs e)
-    {if(!e.Handled)e.Handled=HandleEditorKey(e.Key==Key.System?e.SystemKey:e.Key,Keyboard.Modifiers,Keyboard.FocusedElement as DependencyObject);}
+    {
+        var key=ActualKey(e);
+        if(key==Key.Space&&ShouldRouteSpaceToPreview(Keyboard.FocusedElement as DependencyObject))
+        {
+            if(!ReferenceEquals(Keyboard.FocusedElement,Preview))Preview.Focus();
+            Preview.SetSpaceHeld(true);
+            e.Handled=true;
+            return;
+        }
+        if(!e.Handled)e.Handled=HandleEditorKey(key,Keyboard.Modifiers,Keyboard.FocusedElement as DependencyObject);
+    }
+    private void EditorKeyUp(object sender,KeyEventArgs e)
+    {
+        if(ActualKey(e)==Key.Space&&(Preview.IsSpaceHeld||ShouldRouteSpaceToPreview(Keyboard.FocusedElement as DependencyObject)))
+        {
+            Preview.SetSpaceHeld(false);
+            e.Handled=true;
+        }
+    }
+    private void WindowDeactivated(object? sender,EventArgs e)=>Preview.SetSpaceHeld(false);
     public bool HandleEditorKey(Key key,ModifierKeys modifiers,DependencyObject? focus)
     {
         if(_busy||IsTextEditing(focus))return false;
         var e=new RoutedEventArgs();
         if(modifiers==ModifierKeys.Control||modifiers==(ModifierKeys.Control|ModifierKeys.Shift))
         {
-            if(key==Key.C)CopyClip(this,e);else if(key==Key.V)PasteClip(this,e);else if(key==Key.K)SplitClips(this,e);
+            var inFileList=Ancestor<ListBox>(focus)==FileList;
+            var inRegionList=Ancestor<ListBox>(focus)==RegionList;
+            if(key==Key.C)
+            {
+                if(modifiers.HasFlag(ModifierKeys.Shift)||inFileList)CopyJobEffects(_current);
+                else if(inRegionList)CopySelectedLayers();
+                else CopyClip(this,e);
+            }
+            else if(key==Key.V)
+            {
+                if(modifiers.HasFlag(ModifierKeys.Shift)||inFileList)PasteJobEffects(null,false);
+                else if(inRegionList)PasteLayers();
+                else PasteClip(this,e);
+            }
+            else if(key==Key.G&&modifiers==ModifierKeys.Control)GroupSelectedLayers();
+            else if(key==Key.G&&modifiers==(ModifierKeys.Control|ModifierKeys.Shift))UngroupSelectedGroup();
+            else if(key==Key.K)SplitClips(this,e);
             else if(key==Key.Z){if(modifiers.HasFlag(ModifierKeys.Shift))RedoEdit(this,e);else UndoEdit(this,e);}
             else if(key==Key.Y)RedoEdit(this,e);else return false;
             return true;

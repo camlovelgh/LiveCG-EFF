@@ -20,26 +20,135 @@ public sealed class AssetThumbnailConverter:IValueConverter
 }
 public sealed class AssetPreview:SKElement,IDisposable
 {
-    public static readonly DependencyProperty AssetProperty=DependencyProperty.Register(nameof(Asset),typeof(EffectAsset),typeof(AssetPreview),new PropertyMetadata(null,(d,_)=>((AssetPreview)d).Build()));
+    private static readonly List<AssetPreview> ActivePreviews=[];
+    private static DispatcherTimer? SharedPreviewTimer;
+    private static (SKBitmap Bitmap,NormalizedRect Bounds)? SharedStage;
+    private static (SKBitmap Bitmap,NormalizedRect Bounds) GetSharedStage()=>SharedStage??=EffectSample.Stage(null,320,180);
+    private static double RepresentativeTime(EffectAsset? asset)=>asset is null?0:Math.Max(.08,asset.Duration*.42);
+    private static void RegisterPreview(AssetPreview preview)
+    {
+        if(!ActivePreviews.Contains(preview))ActivePreviews.Add(preview);
+        if(SharedPreviewTimer is null)
+        {
+            SharedPreviewTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
+            SharedPreviewTimer.Tick+=(_,_)=>
+            {
+                for(var i=0;i<ActivePreviews.Count;i++)
+                {
+                    var item=ActivePreviews[i];
+                    if(!item.IsVisible||item.Asset is null)continue;
+                    var hovered=item.IsMouseOver||(item._hostRow?.IsMouseOver==true);
+                    if(hovered)
+                    {
+                        if(!item._wasHovered){item._wasHovered=true;item._time=0;}
+                        else item._time=(item._time+.05)%Math.Max(.25,item.Asset.Duration+.45);
+                        item.InvalidateVisual();
+                    }
+                    else if(item._wasHovered)
+                    {
+                        item._wasHovered=false;
+                        item._time=RepresentativeTime(item.Asset);
+                        item.InvalidateVisual();
+                    }
+                }
+            };
+        }
+        if(!SharedPreviewTimer.IsEnabled)SharedPreviewTimer.Start();
+    }
+    private static void UnregisterPreview(AssetPreview preview)
+    {
+        ActivePreviews.Remove(preview);
+        if(ActivePreviews.Count==0)SharedPreviewTimer?.Stop();
+    }
+    public static readonly DependencyProperty AssetProperty=DependencyProperty.Register(nameof(Asset),typeof(EffectAsset),typeof(AssetPreview),new PropertyMetadata(null,(d,_)=>((AssetPreview)d).ResetAsset()));
     public EffectAsset? Asset { get=>(EffectAsset?)GetValue(AssetProperty);set=>SetValue(AssetProperty,value); }
-    private SKBitmap? _bitmap;private EffectScene? _scene;private EffectRegion? _region;private double _time;private readonly DispatcherTimer _clock=new(){Interval=TimeSpan.FromMilliseconds(65)};
+    private EffectScene? _scene;private EffectRegion? _region;private FrameworkElement? _hostRow;private double _time;private bool _wasHovered;
     public AssetPreview()
     {
-        Height=115;PaintSurface+=(_,e)=>
-        {var c=e.Surface.Canvas;c.Clear(new SKColor(26,43,57));if(_scene is null||_region is null)return;var scale=Math.Min(e.Info.Width/400f,e.Info.Height/225f);c.Translate((e.Info.Width-400*scale)/2,(e.Info.Height-225*scale)/2);c.Scale(scale);_scene.Draw(c,[_region],_time);};
-        _clock.Tick+=(_,_)=>{if(IsMouseOver&&Asset is not null){_time=(_time+.065)%(Asset.Duration+.6);InvalidateVisual();}};
-        Loaded+=(_,_)=>{if(_scene is null)Build();_clock.Start();};Unloaded+=(_,_)=>Dispose();MouseEnter+=(_,_)=>{_time=0;InvalidateVisual();};MouseLeave+=(_,_)=>{_time=(Asset?.Duration??1)*.4;InvalidateVisual();};
+        Height=115;Cursor=System.Windows.Input.Cursors.Hand;
+        PaintSurface+=Paint;
+        Loaded+=(_,_)=>{_hostRow=FindHostRow();RegisterPreview(this);InvalidateVisual();};
+        Unloaded+=(_,_)=>Dispose();
     }
-    private void Build()
+    private FrameworkElement? FindHostRow()
     {
-        _scene?.Dispose();_bitmap?.Dispose();_scene=null;_bitmap=null;if(Asset is null)return;
-        var stage=EffectSample.Stage(null,400,225);_bitmap=stage.Bitmap;_scene=new(_bitmap);_region=new(){Bounds=stage.Bounds,Background=BackgroundMode.Transparent,Clips=Asset.Clips.Select(c=>c.Copy(false)).ToList()};_time=Asset.Duration*.4;InvalidateVisual();
+        DependencyObject? cur=this;
+        while(cur is not null)
+        {
+            cur=cur is System.Windows.Media.Visual?System.Windows.Media.VisualTreeHelper.GetParent(cur):LogicalTreeHelper.GetParent(cur);
+            if(cur is System.Windows.Controls.ListBoxItem item)return item;
+            if(cur is FrameworkElement fe&&fe.Tag as string is "Bundled" or "PresetCard")return fe;
+        }
+        return null;
     }
-    public void Dispose(){_clock.Stop();_scene?.Dispose();_bitmap?.Dispose();_scene=null;_bitmap=null;}
+    public void RestartPreview(){_wasHovered=true;_time=0;InvalidateVisual();}
+    private void ResetAsset()
+    {
+        _scene?.Dispose();_scene=null;_region=null;_wasHovered=false;_time=RepresentativeTime(Asset);InvalidateVisual();
+    }
+    private void EnsureScene()
+    {
+        if(_scene is not null||Asset is null)return;
+        var stage=GetSharedStage();
+        _scene=new(stage.Bitmap);
+        var travel=Asset.Clips.Any(c=>c.Route is not null);
+        _region=new()
+        {
+            Bounds=travel?new(.08,.08,.84,.84):stage.Bounds,
+            OverlayOnly=travel,
+            Background=travel?BackgroundMode.KeepOriginal:BackgroundMode.Transparent,
+            Clips=Asset.Clips.Select(c=>c.Copy(false)).ToList()
+        };
+    }
+    private void Paint(object? sender,SKPaintSurfaceEventArgs e)
+    {
+        var c=e.Surface.Canvas;
+        c.Clear(_wasHovered?new SKColor(29,52,66):new SKColor(22,36,49));
+        EnsureScene();
+        if(_scene is null||_region is null||Asset is null)return;
+        c.Save();
+        var scale=Math.Min(e.Info.Width/320f,e.Info.Height/180f);
+        c.Translate((e.Info.Width-320f*scale)/2f,(e.Info.Height-180f*scale)/2f);
+        c.Scale(scale);
+        _scene.Draw(c,[_region],Math.Min(_time,Asset.Duration));
+        c.Restore();
+        using var badgePaint=new SKPaint{IsAntialias=true,Color=new SKColor(10,18,26,185)};
+        var durText=$"{Asset.Duration:0.#}s";
+        using var font=new SKFont(SKTypeface.FromFamilyName("Arial",SKFontStyle.Bold),Math.Clamp(e.Info.Height*.16f,8.5f,11f));
+        var tw=font.MeasureText(durText);
+        var pill=SKRect.Create(e.Info.Width-tw-9,e.Info.Height-15,tw+7,13);
+        c.DrawRoundRect(pill,3,3,badgePaint);
+        badgePaint.Color=_wasHovered?new SKColor(109,255,208):new SKColor(190,212,226);
+        c.DrawText(durText,pill.Left+3.5f,pill.Bottom-3f,font,badgePaint);
+    }
+    public void Dispose(){UnregisterPreview(this);_wasHovered=false;_scene?.Dispose();_scene=null;_region=null;}
 }
 public sealed class EffectThumbnail : SKElement, IDisposable
 {
-    private readonly DispatcherTimer _timer;
+    private static readonly List<EffectThumbnail> ActiveThumbnails = [];
+    private static DispatcherTimer? SharedTimer;
+    private static void Register(EffectThumbnail thumb)
+    {
+        if (!ActiveThumbnails.Contains(thumb)) ActiveThumbnails.Add(thumb);
+        if (SharedTimer is null)
+        {
+            SharedTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(65) };
+            SharedTimer.Tick += (_, _) =>
+            {
+                for (var i = 0; i < ActiveThumbnails.Count; i++)
+                {
+                    var item = ActiveThumbnails[i];
+                    if (item.IsVisible && (item.IsMouseOver || item.Selected)) { item._time += .065; item.InvalidateVisual(); }
+                }
+            };
+        }
+        if (!SharedTimer.IsEnabled) SharedTimer.Start();
+    }
+    private static void Unregister(EffectThumbnail thumb)
+    {
+        ActiveThumbnails.Remove(thumb);
+        if (ActiveThumbnails.Count == 0) SharedTimer?.Stop();
+    }
     private readonly SKBitmap _sample;
     private readonly EffectScene _scene;
     private readonly EffectRegion _region;
@@ -58,14 +167,12 @@ public sealed class EffectThumbnail : SKElement, IDisposable
         }
         _scene=new(_sample);
         _region=new(){Bounds=new(.14,.22,.72,.56),Clips=[new(){Duration=1.5,Options=new(){Kind=kind,Strength=StrengthLevel.Strong}}]};
-        if(kind is EffectKind.PopReturn or EffectKind.Squash){_region.Clips[0].Loop=true;_region.Clips[0].LoopPeriod=.75;}else if(kind==EffectKind.Blink){_region.Clips[0].Loop=true;_region.Clips[0].LoopPeriod=1.5;}else if(kind==EffectKind.Wave){_region.Clips[0].Loop=true;_region.Clips[0].LoopPeriod=.9;}
+        if(kind is EffectKind.PopReturn or EffectKind.Squash or EffectKind.HeartbeatPulse){_region.Clips[0].Loop=true;_region.Clips[0].LoopPeriod=.75;}else if(kind==EffectKind.Blink){_region.Clips[0].Loop=true;_region.Clips[0].LoopPeriod=1.5;}else if(kind==EffectKind.Wave){_region.Clips[0].Loop=true;_region.Clips[0].LoopPeriod=.9;}
         if(kind==EffectKind.TravelRoute){_region.Bounds=new(.05,.05,.9,.9);_region.OverlayOnly=true;_region.Background=BackgroundMode.KeepOriginal;_region.Clips[0].Route=TravelRoute.Example() with{Arrival=false,IconSize=34};_region.Clips[0].Duration=2;}
         PaintSurface+=Paint;
-        _timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(65)};
-        _timer.Tick+=(_,_)=>{if(IsMouseOver||Selected){_time+=.065;InvalidateVisual();}};
         MouseEnter+=(_,_)=>{_time=0;InvalidateVisual();};
         MouseLeave+=(_,_)=>{if(!Selected){_time=.55;InvalidateVisual();}};
-        Loaded+=(_,_)=>_timer.Start();Unloaded+=(_,_)=>_timer.Stop();
+        Loaded+=(_,_)=>Register(this);Unloaded+=(_,_)=>Unregister(this);
     }
     private void Paint(object? sender,SKPaintSurfaceEventArgs e)
     {
@@ -77,5 +184,5 @@ public sealed class EffectThumbnail : SKElement, IDisposable
         c.DrawText(ProductInfo.EffectName(Kind),6,e.Info.Height-5,font,p);
         if(ProductInfo.IsNewEffect(Kind)){p.Color=new SKColor(255,255,255);using var badge=new SKPaint{Color=new SKColor(255,95,112),IsAntialias=true};var rect=SKRect.Create(e.Info.Width-39,4,35,17);c.DrawRoundRect(rect,4,4,badge);using var labelFont=new SKFont(SKTypeface.FromFamilyName("Arial",SKFontStyle.Bold),9);c.DrawText("NEW",rect.Left+5,rect.Top+12,labelFont,p);}
     }
-    public void Dispose(){_timer.Stop();_scene.Dispose();_sample.Dispose();}
+    public void Dispose(){Unregister(this);_scene.Dispose();_sample.Dispose();}
 }
