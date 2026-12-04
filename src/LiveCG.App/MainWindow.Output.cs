@@ -8,6 +8,11 @@ namespace LiveCG.App;
 public partial class MainWindow
 {
     private bool _outputSync,_singleCycle;
+    private void OutputPanelChanged(object sender, RoutedEventArgs e)
+    {
+        if (OutputSettingsButton is not null && e.OriginalSource == sender && sender is Expander panel)
+            OutputSettingsButton.Content = panel.IsExpanded ? "출력 설정으로 이동" : "출력 설정 열기";
+    }
     private static string RestName(LoopRestMode mode)=>mode switch{LoopRestMode.Hold=>"마지막 모습 유지",LoopRestMode.Transparent=>"전체 투명",_=>"원본 유지 · 효과만 쉬기"};
     private void RefreshOutputSettings()
     {

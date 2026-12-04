@@ -14,12 +14,16 @@ $taskArchive=[IO.Compression.ZipFile]::OpenRead($taskZip)
 try {
     $taskNames=@($taskArchive.Entries | ForEach-Object {$_.FullName.Replace('\','/')})
     $taskReport.ZipEntries=$taskNames.Count
+    $taskReport.KoreanManual = $taskNames -contains "LiveCG-EFF-$taskVersion/사용안내/docs/사용설명서.md"
+    $taskReport.KoreanManualPdf = $taskNames -contains "LiveCG-EFF-$taskVersion/사용안내/docs/사용설명서.pdf"
+    $taskPresetCount = @(Get-ChildItem -LiteralPath (Join-Path $taskRoot 'effects') -File -Filter '*.lcgeffect.json').Count
+    $taskReport.AllBundledPresets = @($taskNames | Where-Object { $_ -like "LiveCG-EFF-$taskVersion/app/effects/*.lcgeffect.json" }).Count -eq $taskPresetCount
     foreach($item in @(@('RootLauncher','LiveCG-EFF.exe'),@('ObsHotkeys','LiveCG-OBS-Hotkeys.lua'),@('AutoUpdater','app/InstallUpdate.ps1'),@('AppExecutable','app/LiveCG-EFF.exe'),@('Runtime','app/coreclr.dll'),@('Skia','app/libSkiaSharp.dll'),@('FFmpeg','app/tools/ffmpeg/ffmpeg.exe'),@('FFprobe','app/tools/ffmpeg/ffprobe.exe'),@('DotnetLicense','licenses/dotnet/LICENSE.txt'),@('Guide','사용안내/README.md'),@('FfmpegLicense','app/tools/ffmpeg/LICENSE'))) {$taskReport[$item[0]]=$taskNames -contains ("LiveCG-EFF-$taskVersion/"+$item[1])}
     $taskReport.NoRuntimeDllsInRoot=@(Get-ChildItem -LiteralPath $taskBundle -Filter *.dll -File).Count -eq 0
     $taskReport.NoOcr=@($taskNames | Where-Object {$_ -match 'tesseract|leptonica|tessdata'}).Count -eq 0
     $taskReport.CurrentPackagePresent=(Test-Path -LiteralPath $taskBundle) -and (Test-Path -LiteralPath $taskZip)
     $taskReport.GuideVersion=(Get-Content -LiteralPath (Join-Path $taskBundle '사용안내/README.md') -Raw) -match ('현재 버전\s*:?\s*'+[regex]::Escape($taskVersion)+'\b')
-    foreach($relative in @('LiveCG-EFF.exe','app/LiveCG-EFF.dll','app/LiveCG.Core.dll')) {
+    foreach($relative in @('LiveCG-EFF.exe','app/LiveCG-EFF.dll','app/LiveCG.Core.dll','사용안내/docs/사용설명서.md','사용안내/docs/사용설명서.pdf')) {
         $taskEntry=$taskArchive.Entries | Where-Object {$_.FullName.Replace('\','/') -eq ("LiveCG-EFF-$taskVersion/"+$relative)}
         $taskStream=$taskEntry.Open();$taskHasher=[Security.Cryptography.SHA256]::Create()
         try {$taskHash=[Convert]::ToHexString($taskHasher.ComputeHash($taskStream))} finally {$taskStream.Dispose();$taskHasher.Dispose()}

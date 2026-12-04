@@ -265,11 +265,11 @@ public partial class MainWindow : Window
     }
     private void AddClip(object sender,RoutedEventArgs e)=>AddNewClip(false);
     private void AddClipAtCursor(object sender,RoutedEventArgs e)=>AddNewClip(true);
-    private void AddNewClip(bool atCursor)
+    private void AddNewClip(bool atCursor, EffectKind? favoriteKind = null)
     {
         if(_busy||_region is null){Notify("먼저 효과를 적용할 영역을 선택하세요.");return;}
         if(!CommitClip(true))return;
-        var options=(_clip?.Options??_defaultEffect).Current();
+        var options = favoriteKind is { } kind ? _defaultEffect.Current() with { Kind = kind } : (_clip?.Options ?? _defaultEffect).Current();
         if(ProductInfo.IsRetiredEffect(options.Kind)){Notify("삭제된 효과입니다. 추가할 다른 효과를 먼저 선택하세요.");return;}
         if(options.Kind==EffectKind.TravelRoute&&_clip?.Route is null){OpenRouteEditor(null,null);return;}
         var clip=TimelineRules.Append(_region,options,_clip?.Duration??_defaultClipDuration,_video.Fps);
@@ -316,7 +316,7 @@ public partial class MainWindow : Window
         var fps = _video.Fps.ToString();
         FpsBox.SelectedItem = FpsBox.Items.Contains(fps) ? fps : null;
         FpsBox.Text = fps;
-        ShowQuality();EndHoldBox.Text=F(_video.EndHold);OutputKindBox.SelectedIndex=_video.Output switch{OutputKind.Browser=>0,OutputKind.Webm=>1,_=>2};ExportButton.Content="출력 시작";_loading=previous;RefreshTimeline();
+        ShowQuality();EndHoldBox.Text=F(_video.EndHold);OutputKindBox.SelectedIndex=_video.Output switch{OutputKind.Browser=>0,OutputKind.Webm=>1,_=>2};_loading=previous;RefreshTimeline();
     }
     private bool CommitVideo(bool report)
     {

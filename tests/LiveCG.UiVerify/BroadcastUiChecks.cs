@@ -11,6 +11,68 @@ using SkiaSharp;
 
 internal static class BroadcastUiChecks
 {
+    public static void RunInsertion(MainWindow window, string folder, Action<bool, string> check)
+    {
+        T Control<T>(string name) => (T)window.FindName(name);
+        void Call(string name, params object?[] values)
+        {
+            var method = typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+            method.Invoke(window, method.GetParameters().Select((parameter, index) => index < values.Length ? values[index] : parameter.DefaultValue).ToArray());
+        }
+        void Click(string handler, object? entry = null) => Call(handler, new Button { Tag = entry }, new RoutedEventArgs());
+        var anchor = new EffectClip { Start = 1, Duration = 1, Options = new() { Kind = EffectKind.Ripple } };
+        var region = new EffectRegion { Bounds = new(.1, .1, .5, .5), Clips = [anchor] };
+        var source = Path.Combine(folder, "타임라인 예제.png");
+        window.ApplyDocument(new() { Jobs = [new() { SourcePath = source, Width = 960, Height = 540, Regions = [region] }], Video = new() { Fps = 30 } });
+        Call("SelectRegion", region, anchor);
+        var presets = Control<ItemsControl>("BundledPresets").Items.OfType<EffectAsset>().ToArray();
+        var preset = presets.Single(item => item.Id == new Guid("71fc783e-159b-4aad-87dc-c8b1ef4a30f1"));
+        check(presets.Length == 19 && preset.Clips.Single().Options.Kind == EffectKind.CardFlip && preset.Duration == 1.2,
+            "all ten contributed presets load beside the existing nine, including their authored duration");
+
+        var asset = new EffectAsset { Name = "삽입 검사", Clips = [new() { Duration = .5 }] };
+        AssetStore.Save(asset);
+        Call("RefreshAssets", false);
+        Control<ListBox>("AssetList").SelectedItem = Control<ListBox>("AssetList").Items.OfType<EffectAsset>().Single(item => item.Id == asset.Id);
+        object Favorite(string name) => Control<ItemsControl>("FavoriteChoices").Items.Cast<object>()
+            .Select(choice => choice.GetType().GetProperty("Entry")!.GetValue(choice)!)
+            .Single(entry => Equals(entry.GetType().GetProperty("Name")!.GetValue(entry), name));
+
+        Call("Seek", .4d, false);
+        Click("InsertAsset");
+        check(region.Clips[^1].AssetId == asset.Id && Math.Abs(region.Clips[^1].Start - .4) < 1e-7,
+            "My Effects adds a personal asset at the playhead");
+        Click("AppendAsset");
+        check(region.Clips[^1].AssetId == asset.Id && region.Clips[^1].Start == anchor.End,
+            "My Effects appends the personal asset at the end");
+
+        Call("Seek", .6d, false);
+        Click("InsertBundledPresetAtCursor", preset);
+        check(region.Clips[^1].AssetId == preset.Id && Math.Abs(region.Clips[^1].Start - .6) < 1e-7 && anchor.Start == 1,
+            "NEW preset inserts at the playhead without moving existing clips");
+        Call("SelectRegion", region, anchor);
+        Click("InsertBundledPreset", preset);
+        check(region.Clips[^1].AssetId == preset.Id && region.Clips[^1].Start == anchor.End,
+            "NEW preset still inserts behind the selected clip");
+
+        Call("Seek", .3d, false);
+        Click("AddFavoriteAtCursor", Favorite(ProductInfo.EffectName(EffectKind.Glow)));
+        check(region.Clips[^1].Options.Kind == EffectKind.Glow && Math.Abs(region.Clips[^1].Start - .3) < 1e-7 && anchor.Options.Kind == EffectKind.Ripple,
+            "Favorites adds the requested effect at the playhead without replacing the current clip");
+        var end = region.Clips.Max(clip => clip.End);
+        Click("AppendFavorite", Favorite(ProductInfo.EffectName(EffectKind.Glow)));
+        check(region.Clips[^1].Options.Kind == EffectKind.Glow && Math.Abs(region.Clips[^1].Start - end) < 1e-7,
+            "Favorites appends the requested built-in effect at the end");
+        Call("Seek", .7d, false);
+        Click("AddFavoriteAtCursor", Favorite(preset.Name + " · 프리셋"));
+        check(region.Clips[^1].AssetId == preset.Id && Math.Abs(region.Clips[^1].Start - .7) < 1e-7,
+            "Favorites distinguishes a named preset from its thumbnail and inserts that preset at the playhead");
+        end = region.Clips.Max(clip => clip.End);
+        Click("AppendFavorite", Favorite(asset.Name));
+        check(region.Clips[^1].AssetId == asset.Id && Math.Abs(region.Clips[^1].Start - end) < 1e-7,
+            "Favorites appends a personal asset while retaining its identity");
+    }
+
     public static void Run(MainWindow window,string folder,Action<bool,string> check)
     {
         T C<T>(string n)=>(T)window.FindName(n);object? Call(string n,params object?[] values){var m=typeof(MainWindow).GetMethod(n,BindingFlags.Instance|BindingFlags.NonPublic)!;return m.Invoke(window,m.GetParameters().Select((p,i)=>i<values.Length?values[i]:p.DefaultValue).ToArray());}void Pump()=>Dispatcher.CurrentDispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
