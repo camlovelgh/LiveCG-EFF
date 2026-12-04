@@ -222,7 +222,8 @@ internal static class Program
             Call(window,"SelectRegion",presetRegion,anchorClip);
             Call(window,"Seek",0d,false);
             var combo=Control<ItemsControl>(window,"BundledPresets").Items.OfType<EffectAsset>().First(asset=>asset.Clips.Count>1);
-            Call(window,"InsertBundledPreset",new Button{Tag=combo},new RoutedEventArgs());
+            Control<ListBox>(window,"BundledPresets").SelectedItem=combo;
+            Control<Button>(window,"AppendNewEffectButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var inserted=presetRegion.Clips.Where(clip=>clip.AssetId==combo.Id).ToList();
             Check(Math.Abs(inserted.Min(clip=>clip.Start)-anchorClip.End)<1e-7&&Math.Abs(nextClip.Start-inserted.Max(clip=>clip.End))<1e-7&&otherClip.Start==2,
                 "bundled preset inserts behind the selected effect independently of the playhead and only shifts following clips in that region");

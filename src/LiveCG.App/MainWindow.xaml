@@ -215,12 +215,12 @@
    <TabItem Header="NEW 효과" Width="Auto" Grid.Column="2" Grid.ColumnSpan="2">
     <DockPanel>
      <StackPanel DockPanel.Dock="Top">
-      <WrapPanel><Button Style="{StaticResource AppendEffectButton}" Click="AddClip"/><Button Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/></WrapPanel>
+      <WrapPanel><Button x:Name="AppendNewEffectButton" Style="{StaticResource AppendEffectButton}" Click="AppendNewEffect"/><Button x:Name="NewEffectAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddNewEffectAtCursor"/></WrapPanel>
      </StackPanel>
      <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
       <UniformGrid x:Name="NewEffectsGrid" Columns="3"/>
       <TextBlock x:Name="BundledPresetTitle" Text="모션 프리셋" Foreground="#9AB7C7" Margin="4,8,4,3"/>
-      <ItemsControl x:Name="BundledPresets"><ItemsControl.ItemTemplate><DataTemplate>
+      <ListBox x:Name="BundledPresets" Background="Transparent" ScrollViewer.VerticalScrollBarVisibility="Disabled" SelectionChanged="BundledPresetSelectionChanged"><ListBox.ItemTemplate><DataTemplate>
        <Border BorderBrush="#263D4C" BorderThickness="0,0,0,1" Padding="4,4,4,5" Background="Transparent"
                ContextMenuOpening="OpenAssetFavoriteMenu" Tag="Bundled"><Border.ContextMenu><ContextMenu/></Border.ContextMenu>
         <StackPanel>
@@ -229,12 +229,10 @@
          <WrapPanel>
           <Button Content="편집" Tag="{Binding}" Click="EditBundledPreset" ToolTip="프리셋을 열어 편집합니다."/>
           <Button Content="클립 교체" Tag="{Binding}" Click="ReplaceBundledPreset" ToolTip="선택한 클립을 같은 시작 위치에서 이 프리셋으로 바꿉니다."/>
-          <Button Style="{StaticResource AppendEffectButton}" Tag="{Binding}" Click="InsertBundledPreset" ToolTip="선택한 효과 바로 뒤에 넣습니다. 선택이 없으면 영역 끝에 넣습니다."/>
-          <Button Style="{StaticResource CursorEffectButton}" Tag="{Binding}" Click="InsertBundledPresetAtCursor"/>
          </WrapPanel>
         </StackPanel>
        </Border>
-      </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+      </DataTemplate></ListBox.ItemTemplate></ListBox>
      </StackPanel></ScrollViewer>
     </DockPanel>
    </TabItem>
@@ -273,6 +271,7 @@
    </TabItem>
    <TabItem Header="즐겨찾기" Width="Auto" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2">
     <DockPanel>
+     <WrapPanel DockPanel.Dock="Top"><Button x:Name="AppendFavoriteButton" Style="{StaticResource AppendEffectButton}" Click="AppendFavorite"/><Button x:Name="FavoriteAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddFavoriteAtCursor"/></WrapPanel>
      <Expander DockPanel.Dock="Top" Header="＋ 즐겨찾기에 넣을 효과 선택" Foreground="#9EDCCB" Margin="3" Padding="4">
       <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto">
        <ItemsControl x:Name="FavoriteChoices"><ItemsControl.ItemTemplate><DataTemplate>
@@ -280,18 +279,15 @@
        </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
       </ScrollViewer>
      </Expander>
-     <ScrollViewer VerticalScrollBarVisibility="Auto">
-      <StackPanel>
-       <TextBlock x:Name="FavoriteEmpty" Text="즐겨찾기에 넣은 효과가 여기에 표시됩니다." TextWrapping="Wrap" Foreground="#9AB7C7" Margin="6"/>
-       <ItemsControl x:Name="FavoriteList"><ItemsControl.ItemTemplate><DataTemplate>
-        <StackPanel Margin="2">
-         <DockPanel><Button DockPanel.Dock="Right" Content="제거" Tag="{Binding}" Click="RemoveFavorite" ToolTip="즐겨찾기에서 제거"/>
-         <Button Content="{Binding Name}" Tag="{Binding}" Click="ApplyFavorite" HorizontalContentAlignment="Left" ToolTip="클릭하여 선택 영역에 적용"/></DockPanel>
-         <WrapPanel><Button Style="{StaticResource AppendEffectButton}" Tag="{Binding}" Click="AppendFavorite"/><Button Style="{StaticResource CursorEffectButton}" Tag="{Binding}" Click="AddFavoriteAtCursor"/></WrapPanel>
-        </StackPanel>
-       </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-      </StackPanel>
-     </ScrollViewer>
+     <Grid>
+      <ListBox x:Name="FavoriteList"><ListBox.ItemTemplate><DataTemplate>
+       <DockPanel>
+        <Button DockPanel.Dock="Right" Content="제거" Tag="{Binding}" Click="RemoveFavorite" ToolTip="즐겨찾기에서 제거"/>
+        <TextBlock Text="{Binding Name}" Background="Transparent" VerticalAlignment="Stretch" Padding="8,9" TextWrapping="Wrap" MouseLeftButtonDown="FavoriteNameClicked" ToolTip="클릭하여 선택 · 두 번 클릭하여 빠른 적용"/>
+       </DockPanel>
+      </DataTemplate></ListBox.ItemTemplate></ListBox>
+      <TextBlock x:Name="FavoriteEmpty" Text="즐겨찾기에 넣은 효과가 여기에 표시됩니다." VerticalAlignment="Top" IsHitTestVisible="False" TextWrapping="Wrap" Foreground="#9AB7C7" Margin="6"/>
+     </Grid>
     </DockPanel>
    </TabItem>
    <TabItem x:Name="GroupsTab" Header="그룹·마스크" Width="Auto" Grid.Row="1" Grid.Column="4" Grid.ColumnSpan="2">

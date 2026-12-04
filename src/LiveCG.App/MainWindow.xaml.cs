@@ -44,7 +44,7 @@ public partial class MainWindow : Window
         Choices(BackgroundBox,["테두리색 추정","투명","직접 색상","원본 유지"]);
         foreach(var kind in ProductInfo.SelectableEffects.Where(k=>k!=EffectKind.UserMotion))
         {
-            var thumbnail=new EffectThumbnail(kind);thumbnail.MouseLeftButtonDown+=(_,_)=>SelectEffect(kind);
+            var thumbnail=new EffectThumbnail(kind);thumbnail.MouseLeftButtonDown+=(_,_)=>SelectEffectThumbnail(kind);
             thumbnail.ContextMenu=CreateFavoriteMenu(new(ProductInfo.EffectName(kind),Kind:kind));
             _thumbnails.Add(thumbnail);(ProductInfo.IsNewEffect(kind)?NewEffectsGrid:EffectsGrid).Children.Add(thumbnail);
         }
@@ -182,8 +182,18 @@ public partial class MainWindow : Window
         ShowEffectColor();
         if(options.Kind==EffectKind.DigitRoll&&_region is not null){var count=Preview.DigitCount(_region);EffectLabel.Text+=count>0?$" · 숫자 {count}칸":" · 숫자 칸을 못 찾았습니다. 아래 숫자 칸 편집을 사용하세요.";}
         LoadSoftnessFields();
-        foreach(var thumbnail in _thumbnails){thumbnail.Selected=thumbnail.Kind==options.Kind;thumbnail.InvalidateVisual();}
+        RefreshEffectThumbnails();
         _loading=previous;
+    }
+    private void RefreshEffectThumbnails()
+    {
+        var kind = _clip?.Options.Kind ?? _defaultEffect.Kind;
+        var presetSelected = BundledPresets?.SelectedItem is EffectAsset;
+        foreach (var thumbnail in _thumbnails)
+        {
+            thumbnail.Selected = thumbnail.Kind == kind && !(presetSelected && ProductInfo.IsNewEffect(thumbnail.Kind));
+            thumbnail.InvalidateVisual();
+        }
     }
     private void UpdateSelectionLabel()
     {
@@ -243,6 +253,11 @@ public partial class MainWindow : Window
         else _defaultEffect=_defaultEffect with {Kind=kind};
         if(_region is not null&&_clip is null)AddNewClip(false);
         else{MarkEdited();LoadClipFields();RefreshTimeline();if(_clip is not null)Seek(_clip.Start+_clip.Duration*.45,true);}
+    }
+    private void SelectEffectThumbnail(EffectKind kind)
+    {
+        if (!_busy && ProductInfo.IsNewEffect(kind)) BundledPresets.SelectedItem = null;
+        SelectEffect(kind);
     }
     private void AddRegion(object sender,RoutedEventArgs e)
     {
