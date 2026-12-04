@@ -36,7 +36,7 @@ public partial class MainWindow
     private void RefreshFavorites()
     {
         var catalog=_thumbnails.Select(item=>new FavoriteEntry(ProductInfo.EffectName(item.Kind),Kind:item.Kind))
-            .Concat(_bundledEffects.Select(asset=>new FavoriteEntry(asset.Name,Asset:asset,Bundled:true)))
+            .Concat(_bundledEffects.Select(asset=>new FavoriteEntry(asset.Name+" · 프리셋",Asset:asset,Bundled:true)))
             .Concat(_assets.Select(asset=>new FavoriteEntry(asset.Name,Asset:asset)))
             .ToList();
         var saved=catalog.Where(IsFavorite).ToList();
@@ -113,6 +113,19 @@ public partial class MainWindow
 
     private void RemoveFavorite(object sender,RoutedEventArgs e)
     {if(sender is Button { Tag:FavoriteEntry entry })SetFavorite(entry,false);}
+    private void AppendFavorite(object sender, RoutedEventArgs e) => AddFavorite(sender, atCursor: false);
+    private void AddFavoriteAtCursor(object sender, RoutedEventArgs e) => AddFavorite(sender, atCursor: true);
+    private void AddFavorite(object sender, bool atCursor)
+    {
+        if (_busy || sender is not Button { Tag: FavoriteEntry entry }) return;
+        if (_region is null) { Notify("먼저 효과를 적용할 영역을 선택하세요."); return; }
+        if (entry.Kind is { } kind) AddNewClip(atCursor, kind);
+        else if (entry.Asset is { } asset)
+        {
+            if (entry.Bundled) PlaceBundledPreset(asset, false, atCursor);
+            else InsertEffectAsset(asset, atCursor);
+        }
+    }
 
     private void ApplyFavorite(object sender,RoutedEventArgs e)
     {

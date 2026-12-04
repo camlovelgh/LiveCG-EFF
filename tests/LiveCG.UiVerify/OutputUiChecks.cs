@@ -17,7 +17,13 @@ internal static class OutputUiChecks
         var path=Path.Combine(folder,"타임라인 예제.png");var r=new EffectRegion{Name="가격",Bounds=new(.1,.7,.7,.2),ContentOnly=true,Clips=[new(){Duration=1,Options=new(){Kind=EffectKind.ZoomIn}},new(){Start=1,Duration=2,Options=new(){Kind=EffectKind.Zoom}}]};
         var first=new ImageJob{SourcePath=path,Width=960,Height=540,Playback=PlaybackSections.NewDefault(),Regions=[r]};var other=first.Snapshot();other.SourcePath=Path.Combine(folder,"두 번째 PNG.png");other.Playback.IntroEnd=.3;
         w.ApplyDocument(new(){Jobs=[first,other],Video=new(){Output=OutputKind.Webm,Fps=30,EndHold=0}});Call("ResetHistory");Pump();var job=F<ImageJob>("_current");
-        C<Expander>("OutputExpander").IsExpanded=true;Pump();
+        var output = C<Expander>("OutputExpander");
+        var outputSettings = C<Button>("OutputSettingsButton");
+        output.IsExpanded = false;Pump();
+        check(Equals(outputSettings.Content, "출력 설정 열기"), "collapsed output panel advertises opening settings");
+        outputSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();
+        check(output.IsExpanded && Equals(outputSettings.Content, "출력 설정으로 이동") && Equals(C<Button>("ExportButton").Content, "출력 시작"),
+            "open output settings use distinct navigation and export buttons");
         check(C<ComboBox>("WebmRepeatsBox").IsVisible&&C<ComboBox>("LoopRestBox").Text=="1"&&C<ComboBox>("RestModeBox").SelectedIndex==0,"left output panel exposes repeat count and default original rest without a dialog");
         check(C<TextBlock>("AutoDurationText").Text.Contains("9.00초")&&C<TextBlock>("AutoDurationText").Text.Contains("270프레임"),"output summary immediately includes two rests for three repeats");
         C<ComboBox>("WebmRepeatsBox").SelectedItem="5";Pump();check(job.Playback.WebmRepeats==5&&C<TextBlock>("AutoDurationText").Text.Contains("15.00초"),"left repeat dropdown directly updates model and final duration");
@@ -30,6 +36,7 @@ internal static class OutputUiChecks
         C<ListBox>("FileList").SelectAll();Pump();var expected=F<ImageJob>("_current").Playback with{};check(w.ApplyTimingToSelected()==1,"repeat-only batch apply targets other selected files");
         check(F<System.Collections.ObjectModel.ObservableCollection<ImageJob>>("_jobs").All(j=>j.Playback.WebmRepeats==expected.WebmRepeats&&j.Playback.LoopRest==expected.LoopRest),"batch repeat settings leave each file with matching count and rest");
         C<ComboBox>("OutputKindBox").SelectedIndex=2;Pump();C<TextBox>("OutputFolderBox").Text=Path.Combine(folder,"v1-out");C<ComboBox>("ExportScopeBox").SelectedIndex=0;var lines=w.OutputPlanLines();check(lines.Count==4&&lines.Any(l=>l.Contains(".html"))&&lines.Any(l=>l.Contains("프레임")),"output plan lists both formats with named HTML paths and finite frame counts");
+        check(Equals(outputSettings.Content, "출력 설정으로 이동"), "changing output format preserves the open settings label");
         job=F<ImageJob>("_current");job.Playback.Enabled=false;check(w.OutputPlanLines().Any(l=>l.Contains(".html")&&l.Contains("1회")),"one-shot browser output is labeled once instead of infinite in the output plan");job.Playback.Enabled=true;
         check(C<GridSplitter>("LeftWidthSplitter").IsEnabled&&C<GridSplitter>("EffectsWidthSplitter").IsEnabled&&C<GridSplitter>("TimelineSplitter").IsEnabled&&C<GridSplitter>("LayerHeightSplitter").IsEnabled,"timeline, preview, side-panel and layer-list splitters are all adjustable");
         var defaultPreviewWidth=C<Border>("PreviewPanel").ActualWidth;var defaultTimelineWidth=C<Border>("TimelinePanel").ActualWidth;var defaultTimelineHeight=C<Border>("TimelinePanel").ActualHeight;

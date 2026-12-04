@@ -5,6 +5,8 @@
   <Style x:Key="ContentOnlyExpander" TargetType="Expander"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander"><ContentPresenter x:Name="Body" ContentSource="Content"/><ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="False"><Setter TargetName="Body" Property="Visibility" Value="Collapsed"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
   <local:ThumbnailConverter x:Key="Thumbnail"/>
   <local:AssetThumbnailConverter x:Key="AssetThumbnail"/><local:LayerThumbnailConverter x:Key="LayerThumbnail"/><local:LayerRowConverter x:Key="LayerRowInfo"/>
+  <Style x:Key="AppendEffectButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Content" Value="→ 뒤에 추가"/><Setter Property="Background" Value="#225A8F"/><Setter Property="Foreground" Value="White"/></Style>
+  <Style x:Key="CursorEffectButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Content" Value="◆ 커서에 추가"/><Setter Property="Background" Value="#914612"/><Setter Property="Foreground" Value="White"/></Style>
   <Style TargetType="TabItem">
    <Setter Property="Foreground" Value="#E8F3FA"/><Setter Property="Background" Value="#2C4356"/><Setter Property="Width" Value="140"/><Setter Property="MinHeight" Value="44"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="BorderBrush" Value="#5B7891"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
@@ -70,7 +72,7 @@
       </DataTemplate></ListBox.ItemTemplate>
      </ListBox>
     </DockPanel>
-    <StackPanel Grid.Row="1"><Button Content="출력 설정 열기" Click="ShowFinalOutput" Background="#246F5B" Foreground="White" HorizontalAlignment="Left"/><Expander x:Name="OutputExpander" Header="출력 설정 / 폴더" IsExpanded="False" Foreground="#DFE7EE" Margin="0,8,0,0">
+    <StackPanel Grid.Row="1"><Button x:Name="OutputSettingsButton" Content="출력 설정 열기" Click="ShowFinalOutput" Background="#246F5B" Foreground="White" HorizontalAlignment="Left"/><Expander x:Name="OutputExpander" Header="출력 설정 / 폴더" IsExpanded="False" Expanded="OutputPanelChanged" Collapsed="OutputPanelChanged" Foreground="#DFE7EE" Margin="0,8,0,0">
      <ScrollViewer x:Name="OutputSettingsScroll" MaxHeight="430" VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,5,0,0">
       <StackPanel.Resources><Style x:Key="OutputHeader" TargetType="TextBlock"><Setter Property="Foreground" Value="#80D7C0"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Margin" Value="3,10,3,5"/></Style></StackPanel.Resources>
       <TextBlock Text="① 출력 방식" Style="{StaticResource OutputHeader}"/><ComboBox x:Name="OutputKindBox" SelectionChanged="OutputKindChanged"/>
@@ -91,7 +93,7 @@
       <WrapPanel><Button Content="폴더 선택" Click="ChooseOutput" Padding="8,6"/><Button Content="폴더 열기" Click="OpenOutputFolder" Padding="8,6"/><Button Content="OBS 파일 위치" Click="OpenBrowserEntry" Padding="8,6"/></WrapPanel>
       <Button Content="출력 예정 목록 확인" Click="ShowOutputPlan"/>
       <Separator Margin="3,7"/><TextBlock Text="⑤ 실행 · 진행" Style="{StaticResource OutputHeader}"/>
-      <WrapPanel><Button x:Name="RetryButton" Content="재시도" Click="RetryFailed" Padding="8,7"/><Button x:Name="ExportButton" Content="WebM 출력" Click="ExportFiles" Background="{StaticResource AccentBrush}" Foreground="#10241D" FontWeight="Bold" Padding="10,7"/><Button x:Name="CancelButton" Content="취소" Click="CancelExport" IsEnabled="False" Padding="8,7"/></WrapPanel>
+      <WrapPanel><Button x:Name="RetryButton" Content="재시도" Click="RetryFailed" Padding="8,7"/><Button x:Name="ExportButton" Content="출력 시작" Click="ExportFiles" Background="{StaticResource AccentBrush}" Foreground="#10241D" FontWeight="Bold" Padding="10,7"/><Button x:Name="CancelButton" Content="취소" Click="CancelExport" IsEnabled="False" Padding="8,7"/></WrapPanel>
       <ProgressBar x:Name="ExportProgress" Height="10" Maximum="100" Background="#2B3F51" Foreground="{StaticResource AccentBrush}" BorderThickness="0" Margin="3,5"/>
       <TextBlock x:Name="ProgressText" Text="준비" Foreground="#93AABA" FontSize="10" Margin="3"/>
       <TextBlock Text="원본 크기 · 투명 · 무음" Foreground="#93AABA" FontSize="10" Margin="3,4"/>
@@ -205,7 +207,7 @@
     <DockPanel>
      <StackPanel DockPanel.Dock="Top">
       <Button Content="순차 블러 강조" Click="EditBlurFocus" Background="{StaticResource AccentBrush}" Foreground="#10241D" FontWeight="Bold" ToolTip="블러 영역, 강조 순서와 전환 미리보기"/>
-      <WrapPanel><Button Content="→ 뒤에 추가" Background="#225A8F" Foreground="White" Click="AddClip"/><Button Content="◆ 커서에 추가" Background="#914612" Foreground="White" Click="AddClipAtCursor"/></WrapPanel>
+      <WrapPanel><Button Style="{StaticResource AppendEffectButton}" Click="AddClip"/><Button Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/></WrapPanel>
       <TextBlock Text="썸네일로 선택 효과 변경 · ＋로 새 효과 추가" TextWrapping="Wrap" Foreground="#A7BBC9" FontSize="10" Margin="4"/>
      </StackPanel><ScrollViewer VerticalScrollBarVisibility="Auto"><UniformGrid x:Name="EffectsGrid" Columns="3"/></ScrollViewer>
     </DockPanel>
@@ -213,7 +215,7 @@
    <TabItem Header="NEW 효과" Width="Auto" Grid.Column="2" Grid.ColumnSpan="2">
     <DockPanel>
      <StackPanel DockPanel.Dock="Top">
-      <WrapPanel><Button Content="→ 뒤에 추가" Background="#225A8F" Foreground="White" Click="AddClip"/><Button Content="◆ 커서에 추가" Background="#914612" Foreground="White" Click="AddClipAtCursor"/></WrapPanel>
+      <WrapPanel><Button Style="{StaticResource AppendEffectButton}" Click="AddClip"/><Button Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/></WrapPanel>
      </StackPanel>
      <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
       <UniformGrid x:Name="NewEffectsGrid" Columns="3"/>
@@ -223,10 +225,12 @@
                ContextMenuOpening="OpenAssetFavoriteMenu" Tag="Bundled"><Border.ContextMenu><ContextMenu/></Border.ContextMenu>
         <StackPanel>
          <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
+         <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="#9AB7C7" FontSize="10"/>
          <WrapPanel>
           <Button Content="편집" Tag="{Binding}" Click="EditBundledPreset" ToolTip="프리셋을 열어 편집합니다."/>
           <Button Content="클립 교체" Tag="{Binding}" Click="ReplaceBundledPreset" ToolTip="선택한 클립을 같은 시작 위치에서 이 프리셋으로 바꿉니다."/>
-          <Button Content="삽입" Tag="{Binding}" Click="InsertBundledPreset" ToolTip="선택한 효과 바로 뒤에 넣습니다. 선택이 없으면 영역 끝에 넣습니다."/>
+          <Button Style="{StaticResource AppendEffectButton}" Tag="{Binding}" Click="InsertBundledPreset" ToolTip="선택한 효과 바로 뒤에 넣습니다. 선택이 없으면 영역 끝에 넣습니다."/>
+          <Button Style="{StaticResource CursorEffectButton}" Tag="{Binding}" Click="InsertBundledPresetAtCursor"/>
          </WrapPanel>
         </StackPanel>
        </Border>
@@ -258,7 +262,8 @@
    </TabItem>
    <TabItem Header="내 효과" Width="Auto" Grid.Row="1" Grid.ColumnSpan="2">
     <DockPanel><StackPanel DockPanel.Dock="Top"><TextBlock Text="내 모션 / 조합 에셋" Margin="4,8" Foreground="#BDADD9"/><TextBox x:Name="AssetSearchBox" ToolTip="내 효과 이름 / 분류 검색" TextChanged="FilterAssetSearch"/>
-     <WrapPanel><Button Content="새 모션" Click="NewMotionAsset"/><Button Content="조합 저장" Click="SaveEffectCombo"/><Button Content="삽입" Click="InsertAsset"/><Button Content="편집" Click="EditAsset"/><Button Content="효과 폴더" Click="OpenAssetFolder"/><Button Content="새로고침" Click="ReloadAssets"/></WrapPanel>
+     <WrapPanel><Button Style="{StaticResource AppendEffectButton}" Click="AppendAsset"/><Button Style="{StaticResource CursorEffectButton}" Click="InsertAsset"/></WrapPanel>
+     <WrapPanel><Button Content="새 모션" Click="NewMotionAsset"/><Button Content="조합 저장" Click="SaveEffectCombo"/><Button Content="편집" Click="EditAsset"/><Button Content="효과 폴더" Click="OpenAssetFolder"/><Button Content="새로고침" Click="ReloadAssets"/></WrapPanel>
      <Expander Header="에셋 관리 · 가져오기 / 내보내기" Foreground="#BBAFD0"><WrapPanel><Button Content="업데이트" Click="UpdateAssetClip"/><Button Content="복제" Click="DuplicateAsset"/><Button Content="삭제" Click="DeleteAsset"/><Button Content="가져오기" Click="ImportAsset"/><Button Content="내보내기" Click="ExportAsset"/><Button Content="★" Click="FavoriteAsset"/></WrapPanel></Expander>
     </StackPanel><ListBox x:Name="AssetList" MouseDoubleClick="InsertAsset"><ListBox.ItemTemplate><DataTemplate>
      <StackPanel Background="Transparent" ContextMenuOpening="OpenAssetFavoriteMenu"><StackPanel.ContextMenu><ContextMenu/></StackPanel.ContextMenu>
@@ -279,10 +284,11 @@
       <StackPanel>
        <TextBlock x:Name="FavoriteEmpty" Text="즐겨찾기에 넣은 효과가 여기에 표시됩니다." TextWrapping="Wrap" Foreground="#9AB7C7" Margin="6"/>
        <ItemsControl x:Name="FavoriteList"><ItemsControl.ItemTemplate><DataTemplate>
-        <DockPanel Margin="2">
-         <Button DockPanel.Dock="Right" Content="제거" Tag="{Binding}" Click="RemoveFavorite" ToolTip="즐겨찾기에서 제거"/>
-         <Button Content="{Binding Name}" Tag="{Binding}" Click="ApplyFavorite" HorizontalContentAlignment="Left" ToolTip="클릭하여 선택 영역에 적용"/>
-        </DockPanel>
+        <StackPanel Margin="2">
+         <DockPanel><Button DockPanel.Dock="Right" Content="제거" Tag="{Binding}" Click="RemoveFavorite" ToolTip="즐겨찾기에서 제거"/>
+         <Button Content="{Binding Name}" Tag="{Binding}" Click="ApplyFavorite" HorizontalContentAlignment="Left" ToolTip="클릭하여 선택 영역에 적용"/></DockPanel>
+         <WrapPanel><Button Style="{StaticResource AppendEffectButton}" Tag="{Binding}" Click="AppendFavorite"/><Button Style="{StaticResource CursorEffectButton}" Tag="{Binding}" Click="AddFavoriteAtCursor"/></WrapPanel>
+        </StackPanel>
        </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
       </StackPanel>
      </ScrollViewer>

@@ -27,6 +27,7 @@ New-Item -ItemType Directory -Path $taskGuide -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $taskRoot 'README.md'),(Join-Path $taskRoot 'THIRD_PARTY_NOTICES.md') -Destination $taskGuide -Force
 $taskGuideDocs=Join-Path $taskGuide 'docs'
 New-Item -ItemType Directory -Path $taskGuideDocs -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $taskRoot 'docs/사용설명서.md'),(Join-Path $taskRoot 'docs/사용설명서.pdf') -Destination $taskGuideDocs -Force
 foreach($taskDocFolder in @('01-plan','02-design','03-analysis','04-report','images')) {
     Copy-Item -LiteralPath (Join-Path $taskRoot "docs/$taskDocFolder") -Destination $taskGuideDocs -Recurse -Force
 }

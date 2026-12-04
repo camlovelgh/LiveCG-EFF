@@ -179,6 +179,7 @@ internal static class Program
             if(args.Contains("--job-effect-copy")){JobEffectCopyUiChecks.Run(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
             if(args.Contains("--copied-region-shift")){CopiedRegionHorizontalDragChecks.Run(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
             if(args.Contains("--panes-ui")){TestFixtures.Create(folder);var secondPng=Path.Combine(folder,"두 번째 PNG.png");File.Copy(Path.Combine(folder,"타임라인 예제.png"),secondPng,true);OutputUiChecks.Run(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
+            if(args.Contains("--effect-insertion")){TestFixtures.Create(folder);BroadcastUiChecks.RunInsertion(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
             Check(window.FindName("TimelineEditor") is not null,"professional track timeline exists");
             Check(window.FindName("RegionX") is null&&window.FindName("RegionY") is null,"numeric spatial coordinates removed");
             Check(window.FindName("IntensitySlider") is null&&Control<ComboBox>(window,"StrengthBox").Items.Count==5,"strength has exactly five choices");
@@ -200,7 +201,7 @@ internal static class Program
             Check(window.FindName("EffectSearchBox") is null&&window.FindName("EffectCategoryBox") is null&&
                 window.FindName("NewEffectSearch") is null&&window.FindName("NewEffectCategory") is null,
                 "built-in and new effect tabs have no search or category controls");
-            Check(Control<ItemsControl>(window,"BundledPresets").Items.Count==9,"NEW tab includes built-in editable presets");
+            Check(Control<ItemsControl>(window,"BundledPresets").Items.Count==19,"NEW tab includes nineteen built-in editable presets");
             Check(typeof(MainWindow).GetMethod("Redetect",BindingFlags.NonPublic|BindingFlags.Instance) is null,"automatic detection UI handler removed");
             Check(Control<ComboBox>(window,"FpsBox").Text=="60","saved default fps restored");
             var path=TestFixtures.Create(folder);var secondPath=Path.Combine(folder,"두 번째 PNG.png");File.Copy(path,secondPath,true);
