@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using LiveCG.Core;
 
 namespace LiveCG.App;
@@ -41,7 +42,11 @@ public partial class MainWindow
             .ToList();
         var saved=catalog.Where(IsFavorite).ToList();
         FavoriteChoices.ItemsSource=catalog.Select(entry=>new FavoriteChoice(entry,IsFavorite(entry))).ToList();
+        var previous = FavoriteList.SelectedItem as FavoriteEntry;
         FavoriteList.ItemsSource=saved;
+        if (previous is not null)
+            FavoriteList.SelectedItem = saved.FirstOrDefault(entry => entry.Kind == previous.Kind &&
+                entry.Bundled == previous.Bundled && entry.Asset?.Id == previous.Asset?.Id);
         FavoriteEmpty.Visibility=saved.Count==0?Visibility.Visible:Visibility.Collapsed;
     }
 
@@ -113,11 +118,12 @@ public partial class MainWindow
 
     private void RemoveFavorite(object sender,RoutedEventArgs e)
     {if(sender is Button { Tag:FavoriteEntry entry })SetFavorite(entry,false);}
-    private void AppendFavorite(object sender, RoutedEventArgs e) => AddFavorite(sender, atCursor: false);
-    private void AddFavoriteAtCursor(object sender, RoutedEventArgs e) => AddFavorite(sender, atCursor: true);
-    private void AddFavorite(object sender, bool atCursor)
+    private void AppendFavorite(object sender, RoutedEventArgs e) => AddFavorite(atCursor: false);
+    private void AddFavoriteAtCursor(object sender, RoutedEventArgs e) => AddFavorite(atCursor: true);
+    private void AddFavorite(bool atCursor)
     {
-        if (_busy || sender is not Button { Tag: FavoriteEntry entry }) return;
+        if (_busy) return;
+        if (FavoriteList.SelectedItem is not FavoriteEntry entry) { Notify("추가할 즐겨찾기 효과를 선택하세요."); return; }
         if (_region is null) { Notify("먼저 효과를 적용할 영역을 선택하세요."); return; }
         if (entry.Kind is { } kind) AddNewClip(atCursor, kind);
         else if (entry.Asset is { } asset)
@@ -127,9 +133,16 @@ public partial class MainWindow
         }
     }
 
-    private void ApplyFavorite(object sender,RoutedEventArgs e)
+    private void FavoriteNameClicked(object sender, MouseButtonEventArgs e)
     {
-        if(sender is not Button { Tag:FavoriteEntry entry }||_busy)return;
+        if (e.ClickCount != 2 || sender is not FrameworkElement { DataContext: FavoriteEntry entry }) return;
+        ApplyFavorite(entry);
+        e.Handled = true;
+    }
+
+    private void ApplyFavorite(FavoriteEntry entry)
+    {
+        if (_busy) return;
         if(_region is null){Notify("먼저 효과를 적용할 영역을 선택하세요.");return;}
         if(entry.Kind is { } kind)SelectEffect(kind);
         else if(entry.Asset is { } asset)

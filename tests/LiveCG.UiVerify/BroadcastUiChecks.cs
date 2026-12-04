@@ -20,12 +20,15 @@ internal static class BroadcastUiChecks
             method.Invoke(window, method.GetParameters().Select((parameter, index) => index < values.Length ? values[index] : parameter.DefaultValue).ToArray());
         }
         void Click(string handler, object? entry = null) => Call(handler, new Button { Tag = entry }, new RoutedEventArgs());
+        void Press(string button) => Control<Button>(button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var anchor = new EffectClip { Start = 1, Duration = 1, Options = new() { Kind = EffectKind.Ripple } };
         var region = new EffectRegion { Bounds = new(.1, .1, .5, .5), Clips = [anchor] };
         var source = Path.Combine(folder, "타임라인 예제.png");
         window.ApplyDocument(new() { Jobs = [new() { SourcePath = source, Width = 960, Height = 540, Regions = [region] }], Video = new() { Fps = 30 } });
         Call("SelectRegion", region, anchor);
-        var presets = Control<ItemsControl>("BundledPresets").Items.OfType<EffectAsset>().ToArray();
+        var presetList = Control<ListBox>("BundledPresets");
+        var favoriteList = Control<ListBox>("FavoriteList");
+        var presets = presetList.Items.OfType<EffectAsset>().ToArray();
         var preset = presets.Single(item => item.Id == new Guid("71fc783e-159b-4aad-87dc-c8b1ef4a30f1"));
         check(presets.Length == 19 && preset.Clips.Single().Options.Kind == EffectKind.CardFlip && preset.Duration == 1.2,
             "all ten contributed presets load beside the existing nine, including their authored duration");
@@ -37,6 +40,16 @@ internal static class BroadcastUiChecks
         object Favorite(string name) => Control<ItemsControl>("FavoriteChoices").Items.Cast<object>()
             .Select(choice => choice.GetType().GetProperty("Entry")!.GetValue(choice)!)
             .Single(entry => Equals(entry.GetType().GetProperty("Name")!.GetValue(entry), name));
+        void SelectFavorite(string name)
+        {
+            Call("ChangeFavoriteChoice", new CheckBox { Tag = Favorite(name), IsChecked = true }, new RoutedEventArgs());
+            favoriteList.SelectedItem = Favorite(name);
+        }
+        static string[] Buttons(DependencyObject parent) => LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>()
+            .SelectMany(child => child is Button button ? [button.Content?.ToString() ?? ""] : Buttons(child)).ToArray();
+        check(Buttons(presetList.ItemTemplate.LoadContent()).SequenceEqual(new[] { "편집", "클립 교체" }) &&
+            Buttons(favoriteList.ItemTemplate.LoadContent()).SequenceEqual(new[] { "제거" }),
+            "preset and favorite rows only contain their own edit or remove actions");
 
         Call("Seek", .4d, false);
         Click("InsertAsset");
@@ -47,30 +60,47 @@ internal static class BroadcastUiChecks
             "My Effects appends the personal asset at the end");
 
         Call("Seek", .6d, false);
-        Click("InsertBundledPresetAtCursor", preset);
+        var clipCount = region.Clips.Count;
+        presetList.SelectedItem = presetList.Items.OfType<EffectAsset>().Single(item => item.Id == preset.Id);
+        check(presetList.SelectedItem is EffectAsset selected && selected.Id == preset.Id && region.Clips.Count == clipCount,
+            "selecting a NEW preset leaves the timeline unchanged until a toolbar action");
+        Press("NewEffectAtCursorButton");
         check(region.Clips[^1].AssetId == preset.Id && Math.Abs(region.Clips[^1].Start - .6) < 1e-7 && anchor.Start == 1,
             "NEW preset inserts at the playhead without moving existing clips");
         Call("SelectRegion", region, anchor);
-        Click("InsertBundledPreset", preset);
+        Press("AppendNewEffectButton");
         check(region.Clips[^1].AssetId == preset.Id && region.Clips[^1].Start == anchor.End,
             "NEW preset still inserts behind the selected clip");
 
+        clipCount = region.Clips.Count;
+        SelectFavorite(ProductInfo.EffectName(EffectKind.Glow));
+        check(region.Clips.Count == clipCount, "selecting a favorite leaves existing clips unchanged");
         Call("Seek", .3d, false);
-        Click("AddFavoriteAtCursor", Favorite(ProductInfo.EffectName(EffectKind.Glow)));
+        Press("FavoriteAtCursorButton");
         check(region.Clips[^1].Options.Kind == EffectKind.Glow && Math.Abs(region.Clips[^1].Start - .3) < 1e-7 && anchor.Options.Kind == EffectKind.Ripple,
             "Favorites adds the requested effect at the playhead without replacing the current clip");
         var end = region.Clips.Max(clip => clip.End);
-        Click("AppendFavorite", Favorite(ProductInfo.EffectName(EffectKind.Glow)));
+        Press("AppendFavoriteButton");
         check(region.Clips[^1].Options.Kind == EffectKind.Glow && Math.Abs(region.Clips[^1].Start - end) < 1e-7,
             "Favorites appends the requested built-in effect at the end");
         Call("Seek", .7d, false);
-        Click("AddFavoriteAtCursor", Favorite(preset.Name + " · 프리셋"));
+        SelectFavorite(preset.Name + " · 프리셋");
+        Press("FavoriteAtCursorButton");
         check(region.Clips[^1].AssetId == preset.Id && Math.Abs(region.Clips[^1].Start - .7) < 1e-7,
             "Favorites distinguishes a named preset from its thumbnail and inserts that preset at the playhead");
         end = region.Clips.Max(clip => clip.End);
-        Click("AppendFavorite", Favorite(asset.Name));
+        SelectFavorite(asset.Name);
+        Call("RefreshAssets", false);
+        Press("AppendFavoriteButton");
         check(region.Clips[^1].AssetId == asset.Id && Math.Abs(region.Clips[^1].Start - end) < 1e-7,
-            "Favorites appends a personal asset while retaining its identity");
+            "Favorites preserves the personal asset selection across a refresh and appends it");
+
+        Call("SelectEffectThumbnail", EffectKind.InkSpread);
+        Call("Seek", .8d, false);
+        Press("NewEffectAtCursorButton");
+        check(presetList.SelectedItem is null && region.Clips[^1].AssetId is null &&
+            region.Clips[^1].Options.Kind == EffectKind.InkSpread && Math.Abs(region.Clips[^1].Start - .8) < 1e-7,
+            "selecting a NEW thumbnail switches the shared toolbar from the previously selected preset to the thumbnail effect");
     }
 
     public static void Run(MainWindow window,string folder,Action<bool,string> check)
@@ -108,8 +138,8 @@ internal static class BroadcastUiChecks
         favoriteMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         var favoriteList=C<ItemsControl>("FavoriteList");
         var added=favoriteList.Items.Cast<object>().Single();
-        Call("ApplyFavorite",new Button{Tag=added},new RoutedEventArgs());
-        check(clip.Options.Kind==EffectKind.Glow,"clicking a favorite applies the effect to the selected clip");
+        Call("ApplyFavorite",added);
+        check(clip.Options.Kind==EffectKind.Glow,"quick applying a favorite applies the effect to the selected clip");
 
         var choices=C<ItemsControl>("FavoriteChoices");
         var presetChoice=choices.Items.Cast<object>().First(choice=>

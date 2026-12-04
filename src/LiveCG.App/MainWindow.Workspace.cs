@@ -183,7 +183,9 @@ public partial class MainWindow
         _assets=AssetStore.List(out var errors);
         _bundledEffects=AssetStore.ListBundled(out var bundledErrors);
         FilterAssetSearch(this,new TextChangedEventArgs(TextBox.TextChangedEvent,UndoAction.None));
+        var selectedPresetId = (BundledPresets.SelectedItem as EffectAsset)?.Id;
         BundledPresets.ItemsSource=_bundledEffects;
+        BundledPresets.SelectedItem = _bundledEffects.FirstOrDefault(asset => asset.Id == selectedPresetId);
         BundledPresetTitle.Visibility=_bundledEffects.Count>0?Visibility.Visible:Visibility.Collapsed;
         RefreshFavorites();
         errors.AddRange(bundledErrors);
@@ -192,14 +194,18 @@ public partial class MainWindow
     }
     private void OpenAssetFolder(object sender,RoutedEventArgs e){try{Directory.CreateDirectory(AssetStore.DirectoryPath);Process.Start(new ProcessStartInfo{FileName=AssetStore.DirectoryPath,UseShellExecute=true});}catch(Exception ex){Error(ex);}}
     private void ReloadAssets(object sender,RoutedEventArgs e)=>RefreshAssets(true);
-    private void InsertBundledPreset(object sender,RoutedEventArgs e)
-    {if(sender is Button { Tag: EffectAsset asset })PlaceBundledPreset(asset,false);}
-    private void InsertBundledPresetAtCursor(object sender, RoutedEventArgs e)
-    { if (sender is Button { Tag: EffectAsset asset }) PlaceBundledPreset(asset, false, atCursor: true); }
+    private void BundledPresetSelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshEffectThumbnails();
+    private void AppendNewEffect(object sender, RoutedEventArgs e) => PlaceNewEffect(atCursor: false);
+    private void AddNewEffectAtCursor(object sender, RoutedEventArgs e) => PlaceNewEffect(atCursor: true);
+    private void PlaceNewEffect(bool atCursor)
+    {
+        if (BundledPresets.SelectedItem is EffectAsset asset) PlaceBundledPreset(asset, false, atCursor);
+        else AddNewClip(atCursor);
+    }
     private void ReplaceBundledPreset(object sender,RoutedEventArgs e)
-    {if(sender is Button { Tag: EffectAsset asset })PlaceBundledPreset(asset,true);}
+    {if(sender is Button { Tag: EffectAsset asset }){BundledPresets.SelectedItem=asset;PlaceBundledPreset(asset,true);}}
     private void EditBundledPreset(object sender,RoutedEventArgs e)
-    {if(sender is Button { Tag: EffectAsset asset })OpenStudio(asset.Copy(true));}
+    {if(sender is Button { Tag: EffectAsset asset }){BundledPresets.SelectedItem=asset;OpenStudio(asset.Copy(true));}}
     private void PlaceBundledPreset(EffectAsset asset, bool replace, bool atCursor = false)
     {
         if(_busy)return;
