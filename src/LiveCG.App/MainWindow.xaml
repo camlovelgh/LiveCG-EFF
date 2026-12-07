@@ -215,14 +215,14 @@
    <TabItem Header="NEW 효과" Width="Auto" Grid.Column="2" Grid.ColumnSpan="2">
     <DockPanel>
      <StackPanel DockPanel.Dock="Top">
-      <WrapPanel><Button x:Name="AppendNewEffectButton" Style="{StaticResource AppendEffectButton}" Click="AppendNewEffect"/><Button x:Name="NewEffectAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddNewEffectAtCursor"/></WrapPanel>
+      <WrapPanel><Button x:Name="AppendNewEffectButton" Style="{StaticResource AppendEffectButton}" Click="AddClip"/><Button x:Name="NewEffectAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/></WrapPanel>
      </StackPanel>
      <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
       <UniformGrid x:Name="NewEffectsGrid" Columns="3"/>
       <TextBlock x:Name="BundledPresetTitle" Text="모션 프리셋" Foreground="#9AB7C7" Margin="4,8,4,3"/>
       <ListBox x:Name="BundledPresets" Background="Transparent" ScrollViewer.VerticalScrollBarVisibility="Disabled" SelectionChanged="BundledPresetSelectionChanged"><ListBox.ItemTemplate><DataTemplate>
        <Border BorderBrush="#263D4C" BorderThickness="0,0,0,1" Padding="4,4,4,5" Background="Transparent"
-               ContextMenuOpening="OpenAssetFavoriteMenu" Tag="Bundled"><Border.ContextMenu><ContextMenu/></Border.ContextMenu>
+               MouseLeftButtonDown="ApplyAssetClicked" ContextMenuOpening="OpenAssetFavoriteMenu" Tag="Bundled"><Border.ContextMenu><ContextMenu/></Border.ContextMenu>
         <StackPanel>
          <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
          <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="#9AB7C7" FontSize="10"/>
@@ -260,18 +260,18 @@
    </TabItem>
    <TabItem Header="내 효과" Width="Auto" Grid.Row="1" Grid.ColumnSpan="2">
     <DockPanel><StackPanel DockPanel.Dock="Top"><TextBlock Text="내 모션 / 조합 에셋" Margin="4,8" Foreground="#BDADD9"/><TextBox x:Name="AssetSearchBox" ToolTip="내 효과 이름 / 분류 검색" TextChanged="FilterAssetSearch"/>
-     <WrapPanel><Button Style="{StaticResource AppendEffectButton}" Click="AppendAsset"/><Button Style="{StaticResource CursorEffectButton}" Click="InsertAsset"/></WrapPanel>
+     <WrapPanel><Button x:Name="AppendPersonalEffectButton" Style="{StaticResource AppendEffectButton}" Click="AddClip"/><Button x:Name="PersonalEffectAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/></WrapPanel>
      <WrapPanel><Button Content="새 모션" Click="NewMotionAsset"/><Button Content="조합 저장" Click="SaveEffectCombo"/><Button Content="편집" Click="EditAsset"/><Button Content="효과 폴더" Click="OpenAssetFolder"/><Button Content="새로고침" Click="ReloadAssets"/></WrapPanel>
      <Expander Header="에셋 관리 · 가져오기 / 내보내기" Foreground="#BBAFD0"><WrapPanel><Button Content="업데이트" Click="UpdateAssetClip"/><Button Content="복제" Click="DuplicateAsset"/><Button Content="삭제" Click="DeleteAsset"/><Button Content="가져오기" Click="ImportAsset"/><Button Content="내보내기" Click="ExportAsset"/><Button Content="★" Click="FavoriteAsset"/></WrapPanel></Expander>
-    </StackPanel><ListBox x:Name="AssetList" MouseDoubleClick="InsertAsset"><ListBox.ItemTemplate><DataTemplate>
-     <StackPanel Background="Transparent" ContextMenuOpening="OpenAssetFavoriteMenu"><StackPanel.ContextMenu><ContextMenu/></StackPanel.ContextMenu>
+    </StackPanel><ListBox x:Name="AssetList"><ListBox.ItemTemplate><DataTemplate>
+     <StackPanel Background="Transparent" MouseLeftButtonDown="ApplyAssetClicked" ContextMenuOpening="OpenAssetFavoriteMenu"><StackPanel.ContextMenu><ContextMenu/></StackPanel.ContextMenu>
       <local:AssetPreview Asset="{Binding}"/><TextBlock Text="{Binding DisplayName}" FontWeight="Bold"/><TextBlock Text="{Binding Category}" Foreground="#93AABA" FontSize="10"/>
      </StackPanel>
     </DataTemplate></ListBox.ItemTemplate></ListBox></DockPanel>
    </TabItem>
    <TabItem Header="즐겨찾기" Width="Auto" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2">
     <DockPanel>
-     <WrapPanel DockPanel.Dock="Top"><Button x:Name="AppendFavoriteButton" Style="{StaticResource AppendEffectButton}" Click="AppendFavorite"/><Button x:Name="FavoriteAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddFavoriteAtCursor"/></WrapPanel>
+     <WrapPanel DockPanel.Dock="Top"><Button x:Name="AppendFavoriteButton" Style="{StaticResource AppendEffectButton}" Click="AddClip"/><Button x:Name="FavoriteAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/></WrapPanel>
      <Expander DockPanel.Dock="Top" Header="＋ 즐겨찾기에 넣을 효과 선택" Foreground="#9EDCCB" Margin="3" Padding="4">
       <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto">
        <ItemsControl x:Name="FavoriteChoices"><ItemsControl.ItemTemplate><DataTemplate>
@@ -283,7 +283,7 @@
       <ListBox x:Name="FavoriteList"><ListBox.ItemTemplate><DataTemplate>
        <DockPanel>
         <Button DockPanel.Dock="Right" Content="제거" Tag="{Binding}" Click="RemoveFavorite" ToolTip="즐겨찾기에서 제거"/>
-        <TextBlock Text="{Binding Name}" Background="Transparent" VerticalAlignment="Stretch" Padding="8,9" TextWrapping="Wrap" MouseLeftButtonDown="FavoriteNameClicked" ToolTip="클릭하여 선택 · 두 번 클릭하여 빠른 적용"/>
+        <TextBlock Text="{Binding Name}" Background="Transparent" VerticalAlignment="Stretch" Padding="8,9" TextWrapping="Wrap" MouseLeftButtonDown="FavoriteNameClicked" ToolTip="클릭하여 타임라인 효과 적용"/>
        </DockPanel>
       </DataTemplate></ListBox.ItemTemplate></ListBox>
       <TextBlock x:Name="FavoriteEmpty" Text="즐겨찾기에 넣은 효과가 여기에 표시됩니다." VerticalAlignment="Top" IsHitTestVisible="False" TextWrapping="Wrap" Foreground="#9AB7C7" Margin="6"/>

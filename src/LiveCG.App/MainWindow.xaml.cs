@@ -249,6 +249,20 @@ public partial class MainWindow : Window
     {
         if(kind==EffectKind.TravelRoute){OpenTravelRoute(this,new RoutedEventArgs());return;}
         if(_busy||!CommitClip(true))return;
+        if (_region is { } region && _clip is { AssetInstanceId: not null } current)
+        {
+            var group = EffectInstance(region, current);
+            var replacement = current with
+            {
+                Start = group.Min(clip => clip.Start), Options = current.Options with { Kind = kind },
+                AssetId = null, AssetInstanceId = null, AssetName = null, AllowTransparentMotion = false,
+                Route = null, Motion = null, SourceOffset = 0, SourceDuration = null, SequenceId = null
+            };
+            region.Clips.RemoveAll(group.Contains);
+            region.Clips.Add(replacement);
+            SelectAppliedEffect(region, replacement);
+            return;
+        }
         if(_clip is not null)_clip.Options=_clip.Options with {Kind=kind};
         else _defaultEffect=_defaultEffect with {Kind=kind};
         if(_region is not null&&_clip is null)AddNewClip(false);
@@ -280,11 +294,16 @@ public partial class MainWindow : Window
     }
     private void AddClip(object sender,RoutedEventArgs e)=>AddNewClip(false);
     private void AddClipAtCursor(object sender,RoutedEventArgs e)=>AddNewClip(true);
-    private void AddNewClip(bool atCursor, EffectKind? favoriteKind = null)
+    private void AddNewClip(bool atCursor)
     {
         if(_busy||_region is null){Notify("먼저 효과를 적용할 영역을 선택하세요.");return;}
         if(!CommitClip(true))return;
-        var options = favoriteKind is { } kind ? _defaultEffect.Current() with { Kind = kind } : (_clip?.Options ?? _defaultEffect).Current();
+        if (_clip is { AssetInstanceId: not null } instance)
+        {
+            AppendEffectInstance(_region, instance, atCursor);
+            return;
+        }
+        var options = (_clip?.Options ?? _defaultEffect).Current();
         if(ProductInfo.IsRetiredEffect(options.Kind)){Notify("삭제된 효과입니다. 추가할 다른 효과를 먼저 선택하세요.");return;}
         if(options.Kind==EffectKind.TravelRoute&&_clip?.Route is null){OpenRouteEditor(null,null);return;}
         var clip=TimelineRules.Append(_region,options,_clip?.Duration??_defaultClipDuration,_video.Fps);

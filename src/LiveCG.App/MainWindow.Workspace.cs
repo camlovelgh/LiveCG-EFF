@@ -195,53 +195,28 @@ public partial class MainWindow
     private void OpenAssetFolder(object sender,RoutedEventArgs e){try{Directory.CreateDirectory(AssetStore.DirectoryPath);Process.Start(new ProcessStartInfo{FileName=AssetStore.DirectoryPath,UseShellExecute=true});}catch(Exception ex){Error(ex);}}
     private void ReloadAssets(object sender,RoutedEventArgs e)=>RefreshAssets(true);
     private void BundledPresetSelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshEffectThumbnails();
-    private void AppendNewEffect(object sender, RoutedEventArgs e) => PlaceNewEffect(atCursor: false);
-    private void AddNewEffectAtCursor(object sender, RoutedEventArgs e) => PlaceNewEffect(atCursor: true);
-    private void PlaceNewEffect(bool atCursor)
+    private void ApplyAssetClicked(object sender, MouseButtonEventArgs e)
     {
-        if (BundledPresets.SelectedItem is EffectAsset asset) PlaceBundledPreset(asset, false, atCursor);
-        else AddNewClip(atCursor);
+        if (e.ClickCount == 1 && sender is FrameworkElement { DataContext: EffectAsset asset } row)
+            ApplyEffectAsset(asset, Equals(row.Tag, "Bundled"));
     }
-    private void ReplaceBundledPreset(object sender,RoutedEventArgs e)
-    {if(sender is Button { Tag: EffectAsset asset }){BundledPresets.SelectedItem=asset;PlaceBundledPreset(asset,true);}}
-    private void EditBundledPreset(object sender,RoutedEventArgs e)
-    {if(sender is Button { Tag: EffectAsset asset }){BundledPresets.SelectedItem=asset;OpenStudio(asset.Copy(true));}}
-    private void PlaceBundledPreset(EffectAsset asset, bool replace, bool atCursor = false)
+
+    private void ApplyEffectAsset(EffectAsset asset, bool bundled)
     {
-        if(_busy)return;
-        if(_region is null){Notify("프리셋을 적용할 영역을 선택하세요.");return;}
-        var region=_region;
-        var selected=_clip is { } activeClip && region.Clips.Contains(activeClip)?activeClip:null;
-        if(replace&&selected is null){Notify("교체할 타임라인 클립을 선택하세요.");return;}
-        if(!CommitClip(true))return;
-
-        try
-        {
-            var selectedGroup=selected is null?[]:region.Clips.Where(clip=>selected.AssetInstanceId is { } id
-                ?clip.AssetInstanceId==id:clip.Id==selected.Id).ToList();
-            var previousEnd=selectedGroup.Count>0?selectedGroup.Max(clip=>clip.End):region.Clips.Select(clip=>clip.End).DefaultIfEmpty(0).Max();
-            var start = atCursor ? _time : replace ? selectedGroup.Min(clip => clip.Start) : previousEnd;
-            var added=AssetStore.Instantiate(asset,start,_video.Fps,bundled:true);
-            if(added.Count==0){Notify("이 프리셋에는 적용할 효과가 없습니다.");return;}
-            if(region.Clips.Count-(replace?selectedGroup.Count:0)+added.Count>4000)
-                throw new InvalidDataException("영역당 최대 4,000클립입니다.");
-
-            if(replace&&selected!.Section!=ClipSection.Auto)
-                foreach(var clip in added)clip.Section=selected.Section;
-
-            var following = atCursor ? [] : region.Clips.Where(clip => !selectedGroup.Contains(clip) && clip.Start >= previousEnd - 1e-7).ToList();
-            var shift=following.Count==0?0:Math.Max(0,added.Max(clip=>clip.End)-following.Min(clip=>clip.Start));
-            foreach(var clip in following)
-                if(shift>1e-7)(clip with{Start=clip.Start+shift}).Validate();
-
-            if(replace)region.Clips.RemoveAll(selectedGroup.Contains);
-            foreach(var clip in following)
-                if(shift>1e-7)clip.Start+=shift;
-            region.Clips.AddRange(added);
-            SelectRegion(region,added[0]);MarkEdited();RefreshRegionList();RefreshTimeline();
-        }
-        catch(Exception ex){Error(ex);}
+        if (_clip?.AssetId != asset.Id) PlaceEffectAsset(asset, bundled, replace: true);
     }
+
+    private void ReplaceBundledPreset(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: EffectAsset asset }) return;
+        if (_clip is null) { Notify("교체할 타임라인 클립을 선택하세요."); return; }
+        BundledPresets.SelectedItem = asset;
+        PlaceEffectAsset(asset, bundled: true, replace: true);
+    }
+
+    private void EditBundledPreset(object sender, RoutedEventArgs e)
+    { if (sender is Button { Tag: EffectAsset asset }) { BundledPresets.SelectedItem = asset; OpenStudio(asset.Copy(true)); } }
+
     private static string? EffectCompatibilityMessage(IEnumerable<EffectRegion> regions)
     {
         var removed=regions.SelectMany(region=>region.Clips).Where(clip=>ProductInfo.IsRetiredEffect(clip.Options.Kind)).ToList();
@@ -264,40 +239,117 @@ public partial class MainWindow
         var clips=_region.Clips.Select(c=>c.Copy()).ToList();var start=clips.Min(c=>c.Start);foreach(var clip in clips)clip.Start-=start;OpenStudio(new(){Name=_region.Name+" 효과",IsNew=true,Clips=clips});
     }
     private void EditAsset(object sender,RoutedEventArgs e){if(SelectedAsset is { } asset)OpenStudio(asset.Copy());}
-    private void InsertAsset(object sender,RoutedEventArgs e)
+    private void InsertAsset(object sender, RoutedEventArgs e)
     {
-        if(SelectedAsset is { } asset)InsertEffectAsset(asset);
+        if (SelectedAsset is { } asset) PlaceEffectAsset(asset, bundled: false, replace: false, atCursor: true);
     }
-    private void AppendAsset(object sender, RoutedEventArgs e)
+
+    private static List<EffectClip> EffectInstance(EffectRegion region, EffectClip clip) => clip.AssetInstanceId is { } id
+        ? region.Clips.Where(item => item.AssetInstanceId == id).ToList()
+        : [clip];
+
+    private double EffectStart(EffectRegion region, bool atCursor) =>
+        atCursor ? _time : region.Clips.Select(clip => clip.End).DefaultIfEmpty(0).Max();
+
+    private void AppendEffectInstance(EffectRegion region, EffectClip clip, bool atCursor)
     {
-        if (SelectedAsset is { } asset) InsertEffectAsset(asset, atCursor: false);
-    }
-    private void InsertEffectAsset(EffectAsset asset, bool atCursor = true)
-    {
-        if(_busy||_region is null)return;
         try
         {
-            var travel=asset.Clips.Any(c=>c.Route is not null);if(travel&&_current!.Regions.Count>=100)throw new InvalidDataException("영역은 파일당 최대100개입니다.");
-            var targetRegion=travel?new EffectRegion{Name=asset.Name,Bounds=_region.Bounds,OverlayOnly=true,Background=BackgroundMode.KeepOriginal}:_region;
-            var start = atCursor ? _time : _region.Clips.Select(clip => clip.End).DefaultIfEmpty(0).Max();
-            var clips=AssetStore.Instantiate(asset,start,_video.Fps);if(clips.Count==0){Notify("이 에셋에는 삭제된 효과만 있습니다. 내 효과에서 편집해 다시 저장하세요.");return;}var rect=ObjectExtractor.PixelRect(targetRegion.Bounds,_current!.Width,_current.Height);
-            foreach(var clip in clips.Where(c=>c.Route is not null))
-            {
-                var route=clip.Route!;var oldDuration=route.Duration;
-                if(route.DurationBudget is { } budget){RouteEditing.AllocateDuration(route,budget,rect.Width,rect.Height,_video.Fps);if(clip.SourceDuration is null&&clip.SourceOffset==0&&Math.Abs(clip.Duration-TimelineRules.Snap(oldDuration,_video.Fps))<1e-8)clip.Duration=route.Duration;clip.LoopPeriod=route.Duration;}
-                clip.Section=route.Repeat?ClipSection.Loop:ClipSection.Intro;if(route.Repeat){var introEnd=_current.Regions.SelectMany(r=>r.Clips).Where(c=>SectionRules.Effective(c)==ClipSection.Intro).Select(c=>c.End).DefaultIfEmpty(0).Max();clip.Start=Math.Max(clip.Start,introEnd);}clip.Validate();
-            }
-            if(targetRegion.Clips.Count+clips.Count>4000)throw new InvalidDataException("영역당 최대4,000클립입니다.");
-            if(travel){_current.Regions.Insert(0,targetRegion);_current.Playback.Enabled=true;_current.Playback.ByEffects=true;}targetRegion.Clips.AddRange(clips);SelectRegion(targetRegion,clips[0]);MarkEdited();RefreshRegionList();RefreshTimeline();
+            var source = EffectInstance(region, clip);
+            var added = AssetStore.CopyInstance(source, EffectStart(region, atCursor), _video.Fps, source.Min(item => item.Start));
+            if (added.Count == 0) { Notify("추가할 효과가 없습니다."); return; }
+            if (region.Clips.Count + added.Count > 4000) throw new InvalidDataException("영역당 최대 4,000클립입니다.");
+            foreach (var item in added) item.Validate();
+            region.Clips.AddRange(added);
+            SelectAppliedEffect(region, added[0]);
         }
-        catch(Exception ex){Error(ex);}
+        catch (Exception ex) { Error(ex); }
     }
-    private void UpdateAssetClip(object sender,RoutedEventArgs e)
+
+    private void SelectAppliedEffect(EffectRegion region, EffectClip clip)
     {
-        if(_busy||_region is null||_clip is null||SelectedAsset is not { } asset)return;
-        try{var group=_region.Clips.Where(c=>_clip.AssetInstanceId is { } instance?c.AssetInstanceId==instance:c.Id==_clip.Id).ToList();var clips=AssetStore.Instantiate(asset,group.Min(c=>c.Start),_video.Fps);if(clips.Count==0){Notify("이 에셋에는 삭제된 효과만 있습니다.");return;}foreach(var c in group)_region.Clips.Remove(c);_region.Clips.AddRange(clips);SelectRegion(_region,clips[0]);MarkEdited();RefreshTimeline();}
-        catch(Exception ex){Error(ex);}
+        SelectRegion(region, clip);
+        MarkEdited();
+        RefreshRegionList();
+        RefreshTimeline();
+        Seek(clip.Start + clip.Duration * .45, true);
     }
+
+    private void PlaceEffectAsset(EffectAsset asset, bool bundled, bool replace, bool atCursor = false)
+    {
+        if (_busy) return;
+        if (_current is not { } job || _region is not { } region) { Notify("먼저 효과를 적용할 영역을 선택하세요."); return; }
+        if (!CommitClip(true)) return;
+        try
+        {
+            var travel = asset.Clips.Any(clip => clip.Route is not null);
+            var newOverlay = travel && !(region.OverlayOnly && _clip?.Route is not null && replace);
+            if (newOverlay && job.Regions.Count >= 100) throw new InvalidDataException("영역은 파일당 최대 100개입니다.");
+            var target = newOverlay
+                ? new EffectRegion { Name = asset.Name, Bounds = region.Bounds, OverlayOnly = true, Background = BackgroundMode.KeepOriginal }
+                : region;
+            var selected = replace && !newOverlay && _clip is { } active && region.Clips.Contains(active) ? active : null;
+            var replaced = selected is null ? [] : EffectInstance(region, selected);
+            var start = selected is null ? EffectStart(region, atCursor) : replaced.Min(clip => clip.Start);
+            var clips = AssetStore.Instantiate(asset, start, _video.Fps, bundled);
+            if (clips.Count == 0) { Notify("이 에셋에는 삭제된 효과만 있습니다. 내 효과에서 편집해 다시 저장하세요."); return; }
+
+            if (!travel && selected is { Section: not ClipSection.Auto })
+                foreach (var clip in clips) clip.Section = selected.Section;
+
+            if (travel) PrepareTravelAsset(job, target, clips, replaced);
+            if (target.Clips.Count - replaced.Count + clips.Count > 4000) throw new InvalidDataException("영역당 최대 4,000클립입니다.");
+            foreach (var clip in clips) clip.Validate();
+
+            var oldEnd = replaced.Select(clip => clip.End).DefaultIfEmpty(0).Max();
+            var following = bundled && replaced.Count > 0
+                ? region.Clips.Where(clip => !replaced.Contains(clip) && clip.Start >= oldEnd - 1e-7).ToList()
+                : [];
+            var shift = following.Count == 0 ? 0 : Math.Max(0, clips.Max(clip => clip.End) - following.Min(clip => clip.Start));
+            if (shift > 1e-7)
+                foreach (var clip in following) (clip with { Start = clip.Start + shift }).Validate();
+
+            if (newOverlay) job.Regions.Insert(0, target);
+            if (travel) { job.Playback.Enabled = true; job.Playback.ByEffects = true; }
+            target.Clips.RemoveAll(replaced.Contains);
+            if (shift > 1e-7)
+                foreach (var clip in following) clip.Start += shift;
+            target.Clips.AddRange(clips);
+            SelectAppliedEffect(target, clips[0]);
+        }
+        catch (Exception ex) { Error(ex); }
+    }
+
+    private void PrepareTravelAsset(ImageJob job, EffectRegion target, List<EffectClip> clips, List<EffectClip> replaced)
+    {
+        var rect = ObjectExtractor.PixelRect(target.Bounds, job.Width, job.Height);
+        foreach (var clip in clips.Where(item => item.Route is not null))
+        {
+            var route = clip.Route!;
+            var oldDuration = route.Duration;
+            if (route.DurationBudget is { } budget)
+            {
+                RouteEditing.AllocateDuration(route, budget, rect.Width, rect.Height, _video.Fps);
+                if (clip.SourceDuration is null && clip.SourceOffset == 0 && Math.Abs(clip.Duration - TimelineRules.Snap(oldDuration, _video.Fps)) < 1e-8)
+                    clip.Duration = route.Duration;
+                clip.LoopPeriod = route.Duration;
+            }
+            clip.Section = route.Repeat ? ClipSection.Loop : ClipSection.Intro;
+            if (route.Repeat)
+            {
+                var introEnd = job.Regions.SelectMany(region => region.Clips)
+                    .Where(item => !replaced.Contains(item) && SectionRules.Effective(item) == ClipSection.Intro)
+                    .Select(item => item.End).DefaultIfEmpty(0).Max();
+                clip.Start = Math.Max(clip.Start, introEnd);
+            }
+        }
+    }
+
+    private void UpdateAssetClip(object sender, RoutedEventArgs e)
+    {
+        if (_clip is not null && SelectedAsset is { } asset) PlaceEffectAsset(asset, bundled: false, replace: true);
+    }
+
     private void DuplicateAsset(object sender,RoutedEventArgs e){if(SelectedAsset is not { } asset)return;try{var copy=asset.Copy(true);copy.Name+=" 복사";copy.IsNew=true;AssetStore.Save(copy);RefreshAssets();}catch(Exception ex){Error(ex);}}
     private void DeleteAsset(object sender,RoutedEventArgs e){if(SelectedAsset is not { } asset)return;if(MessageBox.Show(this,"내 효과 ‘"+asset.Name+"’를 보관함에서 삭제할까요?","에셋 삭제",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;try{AssetStore.Remove(asset.Id);RefreshAssets();}catch(Exception ex){Error(ex);}}
     private void FavoriteAsset(object sender,RoutedEventArgs e){if(SelectedAsset is { } asset)SetFavorite(new(asset.Name,Asset:asset),!asset.Favorite);}

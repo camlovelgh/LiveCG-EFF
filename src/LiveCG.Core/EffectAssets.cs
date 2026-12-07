@@ -75,8 +75,31 @@ public static class AssetStore
     }
     public static List<EffectClip> Instantiate(EffectAsset asset,double start,int fps,bool bundled=false)
     {
-        asset.Validate();var result=new List<EffectClip>();var instance=Guid.NewGuid();var sequences=new Dictionary<Guid,Guid>();
-        foreach(var item in asset.Clips.Where(clip=>!ProductInfo.IsRetiredEffect(clip.Options.Kind))){var clip=item.Copy();TimelineRules.SetTiming(clip,start+item.Start,item.Duration,fps);if(clip.SequenceId is { } id){if(!sequences.TryGetValue(id,out var next))sequences[id]=next=Guid.NewGuid();clip.SequenceId=next;}clip.AssetId=asset.Id;clip.AssetInstanceId=instance;clip.AssetName=asset.Name;clip.AllowTransparentMotion|=bundled;result.Add(clip);}
+        asset.Validate();
+        return CopyInstance(asset.Clips, start, fps, assetId: asset.Id, assetName: asset.Name, bundled: bundled);
+    }
+
+    public static List<EffectClip> CopyInstance(IReadOnlyList<EffectClip> source, double start, int fps,
+        double sourceStart = 0, Guid? assetId = null, string? assetName = null, bool bundled = false)
+    {
+        var result = new List<EffectClip>();
+        var instance = Guid.NewGuid();
+        var sequences = new Dictionary<Guid, Guid>();
+        foreach (var item in source.Where(clip => !ProductInfo.IsRetiredEffect(clip.Options.Kind)))
+        {
+            var clip = item.Copy();
+            TimelineRules.SetTiming(clip, start + (item.Start - sourceStart), item.Duration, fps);
+            if (clip.SequenceId is { } id)
+            {
+                if (!sequences.TryGetValue(id, out var next)) sequences[id] = next = Guid.NewGuid();
+                clip.SequenceId = next;
+            }
+            clip.AssetId = assetId ?? item.AssetId;
+            clip.AssetInstanceId = instance;
+            clip.AssetName = assetName ?? item.AssetName;
+            clip.AllowTransparentMotion |= bundled;
+            result.Add(clip);
+        }
         return result;
     }
 }
