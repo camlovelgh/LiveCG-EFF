@@ -222,16 +222,16 @@ internal static class Program
             Call(window,"SelectRegion",presetRegion,anchorClip);
             Call(window,"Seek",0d,false);
             var combo=Control<ItemsControl>(window,"BundledPresets").Items.OfType<EffectAsset>().First(asset=>asset.Clips.Count>1);
-            Control<ListBox>(window,"BundledPresets").SelectedItem=combo;
-            Control<Button>(window,"AppendNewEffectButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Call(window,"ApplyEffectAsset",combo,true);
             var inserted=presetRegion.Clips.Where(clip=>clip.AssetId==combo.Id).ToList();
-            Check(Math.Abs(inserted.Min(clip=>clip.Start)-anchorClip.End)<1e-7&&Math.Abs(nextClip.Start-inserted.Max(clip=>clip.End))<1e-7&&otherClip.Start==2,
-                "bundled preset inserts behind the selected effect independently of the playhead and only shifts following clips in that region");
+            Check(Math.Abs(inserted.Min(clip=>clip.Start)-anchorClip.Start)<1e-7&&!presetRegion.Clips.Contains(anchorClip)
+                &&nextClip.Start>=inserted.Max(clip=>clip.End)-1e-7&&otherClip.Start==2,
+                "clicking a bundled preset replaces the selected effect and only shifts overlapping following clips in that region");
             Call(window,"UndoEdit",window,new RoutedEventArgs());
             presetRegion=Field<ObservableCollection<ImageJob>>(window,"_jobs")[0].Regions.First(region=>region.Id==presetRegion.Id);
             anchorClip=presetRegion.Clips.First(clip=>clip.Id==anchorClip.Id);
             Check(presetRegion.Clips.Count==2&&presetRegion.Clips.Any(clip=>clip.Id==nextClip.Id&&clip.Start==2),
-                "one undo removes the inserted preset and restores following timing");
+                "one undo restores the replaced clip and following timing");
             Call(window,"SelectRegion",presetRegion,anchorClip);
             var replacement=Control<ItemsControl>(window,"BundledPresets").Items.OfType<EffectAsset>().First(asset=>asset.Duration<=1&&asset.Clips.Count==1);
             Call(window,"ReplaceBundledPreset",new Button{Tag=replacement},new RoutedEventArgs());
