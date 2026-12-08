@@ -68,7 +68,12 @@ public readonly record struct BlurFocusFrame(NormalizedRect Bounds, NormalizedRe
 public sealed record BlurFocusStroke(double Width = 3, string Color = "#FFFFFF")
 {
     public const int MaxWidth = 40;
+    public bool Highlight { get; init; } = true;
+    public bool Graphic { get; init; } = true;
 }
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum BlurFocusEntrance { Zoom, RotateZoom, SlideZoom, FadeZoom }
 
 public sealed record BlurFocusStep(Guid RegionId, StrengthLevel Strength = StrengthLevel.Medium)
 {
@@ -84,6 +89,10 @@ public sealed record BlurFocusStep(Guid RegionId, StrengthLevel Strength = Stren
     public BlurFocusCrop? Crop { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public BlurFocusStroke? Stroke { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public BlurFocusEntrance Entrance { get; init; }
+    public double RotationDegrees { get; init; } = -24;
+    public double SlideAmount { get; init; } = .65;
     [JsonIgnore]
     public double Scale => Strength switch
     {
@@ -98,7 +107,7 @@ public sealed record BlurFocusStep(Guid RegionId, StrengthLevel Strength = Stren
         var scale=Scale;
         if(FitPercent is { } percent)
         {
-            var margin=Stroke?.Width??0;
+            var margin=Stroke is {Highlight:true} outline?outline.Width:0;
             var fit=Math.Min(Math.Max(1,width-margin)/(width*bounds.Width),Math.Max(1,height-margin)/(height*bounds.Height));
             var weight=percent/100d;
             scale=1+(fit-1)*weight;
@@ -136,6 +145,29 @@ public sealed record BlurFocusStep(Guid RegionId, StrengthLevel Strength = Stren
     public static NormalizedRect Interpolate(NormalizedRect start, NormalizedRect end, double progress) =>
         new(start.X+(end.X-start.X)*progress,start.Y+(end.Y-start.Y)*progress,
             start.Width+(end.Width-start.Width)*progress,start.Height+(end.Height-start.Height)*progress);
+
+    public (double Angle,double Offset,double Opacity) MotionAt(double weight) => (
+        Entrance==BlurFocusEntrance.RotateZoom?RotationDegrees*(1-weight):0,
+        Entrance==BlurFocusEntrance.SlideZoom?SlideAmount*(1-weight):0,
+        Entrance==BlurFocusEntrance.FadeZoom?weight*weight:weight);
+
+    public BlurFocusStep MatchPlacement(BlurFocusFrame current,NormalizedRect reference,bool copyPosition,bool fill)
+    {
+        var x=copyPosition?reference.X+reference.Width/2:current.Visible.X+current.Visible.Width/2;
+        var y=copyPosition?reference.Y+reference.Height/2:current.Visible.Y+current.Visible.Height/2;
+        var widthRatio=reference.Width/current.Visible.Width;
+        var heightRatio=reference.Height/current.Visible.Height;
+        var ratio=fill?Math.Max(widthRatio,heightRatio):Math.Min(widthRatio,heightRatio);
+        var width=current.Visible.Width*ratio;
+        var height=current.Visible.Height*ratio;
+        var viewWidth=fill?reference.Width:width;
+        var viewHeight=fill?reference.Height:height;
+        x=Math.Clamp(x,Math.Min(.5,viewWidth/2),Math.Max(.5,1-viewWidth/2));
+        y=Math.Clamp(y,Math.Min(.5,viewHeight/2),Math.Max(.5,1-viewHeight/2));
+        var scaled=current.At(new(x-width/2,y-height/2,width,height));
+        var visible=new NormalizedRect(x-viewWidth/2,y-viewHeight/2,viewWidth,viewHeight);
+        return this with{Placement=scaled.Bounds,Crop=BlurFocusCrop.FromBounds(scaled.Bounds,visible)};
+    }
 }
 
 public sealed record BlurFocus
@@ -147,6 +179,8 @@ public sealed record BlurFocus
     public Guid BackgroundId { get; init; }
     public double BlurPixels { get; set; } = 12;
     public bool PlayTimelineBeforeFocus { get; init; } = true;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IncludeInWebm { get; init; }
     public double Seconds { get; set; } = DefaultSeconds;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public int? TransitionFrames { get; init; }
@@ -154,12 +188,14 @@ public sealed record BlurFocus
 
     public BlurFocus Copy() => this with { Steps = [.. Steps] };
     public int FramesAt(int fps) => TransitionFrames ?? Math.Clamp((int)Math.Round(Seconds*fps,MidpointRounding.AwayFromZero),1,MaxTransitionFrames);
+    public int WebmFramesAt(int fps) => IncludeInWebm ? checked((Steps.Count+1)*(FramesAt(fps)+fps)) : 0;
 
     public void Validate()
     {
         if ((!WholeFrame && BackgroundId == Guid.Empty) || !double.IsFinite(BlurPixels) || BlurPixels is < 0 or > 64 ||
             !double.IsFinite(Seconds) || Seconds is < .1 or > 5 || TransitionFrames is <1 or >MaxTransitionFrames || Steps is null || Steps.Count > 100 ||
-            Steps.Any(step => step is null || step.RegionId == BackgroundId || !Enum.IsDefined(step.Strength) || step.DirectSlot is <0 or >DirectSlotCount ||
+            Steps.Any(step => step is null || step.RegionId == BackgroundId || !Enum.IsDefined(step.Strength) || !Enum.IsDefined(step.Entrance)
+                || step.RotationDegrees is not (>=-180 and <=180) || step.SlideAmount is not (>=-2 and <=2) || step.DirectSlot is <0 or >DirectSlotCount ||
                 step.FitPercent is <0 or >100 || step.Placement is { } placement&&!BlurFocusFrame.ValidBounds(placement) || step.Crop is { IsValid:false } ||
                 step.Stroke is { } stroke && (!double.IsFinite(stroke.Width) || stroke.Width is <1 or >BlurFocusStroke.MaxWidth || !SKColor.TryParse(stroke.Color,out _))) ||
             Steps.Select(step => step.RegionId).Distinct().Count() != Steps.Count ||

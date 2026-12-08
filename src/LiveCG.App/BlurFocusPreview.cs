@@ -271,67 +271,10 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
             canvas.DrawImage(BlurredImage(amount), 0, 0, blend);
             canvas.Restore();
         }
-        foreach (var (region, step) in Steps.OrderBy(step => step.Step.RegionId == Active))
-        {
-            var weight = Weight(step.RegionId, eased);
-            if (weight <= 0) continue;
-            var highlight=step.HighlightFrame(region.Bounds,_width,_height);
-            var current=Pixels(BlurFocusStep.Interpolate(region.Bounds,highlight.Bounds,weight));
-            var swap=step.RegionId==Active&&EditMode==BlurFocusEditMode.Highlight?0:GraphicWeight(step,eased);
-            var bounds = Bounds(region);
-            var scale=current.Width/bounds.Width;
-            var mixing = swap is > 0 and < 1;
-            if (mixing) canvas.SaveLayer();
-            using var paint = new SKPaint();
-            if (swap < 1)
-            {
-                canvas.Save();
-                canvas.Translate(current.Left,current.Top);
-                canvas.Scale(scale);
-                canvas.Translate(-bounds.Left,-bounds.Top);
-                using var path = PathFor(region);
-                var visible=Pixels(BlurFocusStep.Interpolate(region.Bounds,highlight.Visible,weight));
-                var trim=SKRect.Create(bounds.Left+(visible.Left-current.Left)/scale,bounds.Top+(visible.Top-current.Top)/scale,
-                    visible.Width/scale,visible.Height/scale);
-                canvas.Save();
-                if(step.Crop is not null)canvas.ClipRect(trim,antialias:true);
-                canvas.ClipPath(path, antialias: true);
-                paint.Color = SKColors.White.WithAlpha((byte)Math.Round(255 * weight * (1 - swap)));
-                canvas.DrawImage(_image, 0, 0, paint);
-                canvas.Restore();
-                if(step.Stroke is { } stroke)
-                {
-                    using var outline=StrokePaint(stroke,weight*(1-swap),(float)SourceRatio/scale);
-                    if(step.Crop is not null&&region.Shape==RegionShape.Rectangle)canvas.DrawRect(trim,outline);
-                    else
-                    {
-                        if(step.Crop is not null){trim.Inflate(outline.StrokeWidth/2,outline.StrokeWidth/2);canvas.ClipRect(trim,antialias:true);}
-                        canvas.DrawPath(path,outline);
-                    }
-                }
-                canvas.Restore();
-            }
-            if (swap > 0 && step.Graphic is { } graphic)
-            {
-                paint.Color = SKColors.White.WithAlpha((byte)Math.Round(255 * weight * swap));
-                if (mixing) paint.BlendMode = SKBlendMode.Plus;
-                var end=step.GraphicFrame(highlight);
-                var start=end.At(BlurFocusStep.GraphicStartBounds(region.Bounds,highlight.Bounds,end.Visible));
-                var rect=Pixels(BlurFocusStep.Interpolate(start.Bounds,end.Bounds,weight));
-                var visible=Pixels(BlurFocusStep.Interpolate(start.Visible,end.Visible,weight));
-                canvas.Save();
-                if(end.Visible!=end.Bounds)canvas.ClipRect(visible,antialias:true);
-                canvas.DrawImage(GraphicImage(graphic),rect,new SKSamplingOptions(SKFilterMode.Linear),paint);
-                canvas.Restore();
-                if(step.Stroke is { } stroke)
-                {
-                    using var outline=StrokePaint(stroke,weight*swap,(float)SourceRatio);
-                    if(mixing)outline.BlendMode=SKBlendMode.Plus;
-                    canvas.DrawRect(visible,outline);
-                }
-            }
-            if (mixing) canvas.Restore();
-        }
+        var layers=Steps.OrderBy(item=>item.Step.RegionId==Active).Select(item=>
+            (item.Region,item.Step,Weight(item.Step.RegionId,eased),
+                item.Step.RegionId==Active&&EditMode==BlurFocusEditMode.Highlight?0:GraphicWeight(item.Step,eased)));
+        BlurFocusPainter.DrawHighlights(canvas,_image,_width,_height,(float)SourceRatio,layers,GraphicImage);
         canvas.Restore();
         canvas.Restore();
         if(EditedFrame() is { } selected)
@@ -368,12 +311,6 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
     private SKRect Bounds(EffectRegion region) => region.Bounds.Pixels(_image.Width, _image.Height);
     private SKRect Pixels(NormalizedRect bounds)=>SKRect.Create((float)(bounds.X*_image.Width),(float)(bounds.Y*_image.Height),
         (float)(bounds.Width*_image.Width),(float)(bounds.Height*_image.Height));
-    private static SKPaint StrokePaint(BlurFocusStroke stroke,double opacity,float ratio)
-    {
-        var color=SKColor.Parse(stroke.Color);
-        return new(){Color=color.WithAlpha((byte)Math.Round(color.Alpha*opacity)),Style=SKPaintStyle.Stroke,
-            StrokeWidth=(float)(stroke.Width*ratio),IsAntialias=true};
-    }
     private SKPath PathFor(EffectRegion region) => RegionMask.Create(region.Shape, Bounds(region), region.Points);
 
     private SKImage BlurredImage(double amount)

@@ -85,9 +85,9 @@ public sealed class BrowserExporter
             if(step.Stroke is { } stroke)
             {
                 var color=SKColor.Parse(stroke.Color);
-                outline=new {stroke.Width,Color=$"#{color.Red:X2}{color.Green:X2}{color.Blue:X2}{color.Alpha:X2}"};
+                outline=new {stroke.Width,stroke.Highlight,stroke.Graphic,Color=$"#{color.Red:X2}{color.Green:X2}{color.Blue:X2}{color.Alpha:X2}"};
             }
-            steps.Add(new {step.RegionId,step.DirectSlot,Target=target.Bounds,Clip=target.Visible==target.Bounds?null:target.Visible,Stroke=outline,Graphic=graphic});
+            steps.Add(new {step.RegionId,step.DirectSlot,step.Entrance,step.RotationDegrees,step.SlideAmount,Target=target.Bounds,Clip=target.Visible==target.Bounds?null:target.Visible,Stroke=outline,Graphic=graphic});
         }
         return new {settings.WholeFrame,settings.BackgroundId,settings.BlurPixels,TransitionFrames=settings.FramesAt(fps),
             settings.PlayTimelineBeforeFocus,Steps=steps};

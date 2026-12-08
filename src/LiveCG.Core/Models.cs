@@ -147,6 +147,7 @@ public record EffectRegion
     public bool OverlayOnly { get; set; }
     public List<double> DigitDividers { get; set; }=[];
     public TextSeparationSettings TextSettings { get; set; }=new();
+    public BackgroundRepairSettings BackgroundRepair { get; set; }=new();
     public SeparationTarget SeparationTarget { get; set; }
     public string TextInkColor { get; set; }="";
     public RegionSoftness Softness { get; set; } = new();
@@ -177,7 +178,7 @@ public record EffectRegion
     public void Validate()
     {
         Bounds = Bounds.Clamp();
-        if(TextSettings is null)throw new InvalidDataException("글자 분리 설정이 없습니다.");TextSettings.Validate();if(DigitDividers is null||DigitDividers.Count>30||DigitDividers.Any(v=>!double.IsFinite(v)||v is <=0 or >=1))throw new InvalidDataException("숫자 칸 경계를 확인하세요.");
+        if(TextSettings is null||BackgroundRepair is null)throw new InvalidDataException("분리 설정이 없습니다.");TextSettings.Validate();BackgroundRepair.Validate();if(DigitDividers is null||DigitDividers.Count>30||DigitDividers.Any(v=>!double.IsFinite(v)||v is <=0 or >=1))throw new InvalidDataException("숫자 칸 경계를 확인하세요.");
         if(!Enum.IsDefined(SeparationTarget)||TextInkColor is null||(TextInkColor.Length>0&&!SKColor.TryParse(TextInkColor,out _)))throw new InvalidDataException("분리 대상/글자 보호 색상을 확인하세요.");
         if(Softness is null)throw new InvalidDataException("경계 설정이 없습니다.");Softness.Validate();
         if(!double.IsFinite(ContentTolerance)||ContentTolerance is <0 or >150)throw new InvalidDataException("배경 분리 허용오차는 0~150입니다.");

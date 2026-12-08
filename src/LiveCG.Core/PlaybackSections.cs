@@ -45,25 +45,28 @@ public sealed record PlaybackPlan(int Fps,int IntroFrames,int LoopEndFrame,int E
     public int CycleFrames=>LoopFrames+RestFrames;
     public int LoopFrames=>LoopEndFrame-IntroFrames;
     public int ExitFrames=>EndFrame-LoopEndFrame;
-    public int WebmFrameCount=>Enabled?checked(IntroFrames+LoopFrames*Repeats+RestFrames*(Repeats-1)+ExitFrames):EndFrame;
+    public int FocusFrames { get; init; }
+    public int TimelineWebmFrameCount=>Enabled?checked(IntroFrames+LoopFrames*Repeats+RestFrames*(Repeats-1)+ExitFrames):EndFrame;
+    public int WebmFrameCount=>checked(TimelineWebmFrameCount+FocusFrames);
     public double Duration=>(double)EndFrame/Fps;
     public double WebmDuration=>(double)WebmFrameCount/Fps;
     public static PlaybackPlan Create(ImageJob job,VideoOptions video)
     {
         video.Validate();job.Playback.Validate();
         var end=TimelineRules.Resolve(job.Regions,video).FrameCount;var p=SectionRules.Resolve(job,video);
-        if(!p.Enabled)return new(video.Fps,0,end,end,false,1,false);
+        var focus=job.BlurFocus?.ForOutput(job.Regions)?.WebmFramesAt(video.Fps)??0;
+        if(!p.Enabled)return new(video.Fps,0,end,end,false,1,false){FocusFrames=focus};
         var a=Math.Max(0,(int)Math.Round(p.IntroEnd*video.Fps,MidpointRounding.AwayFromZero));
         var b=Math.Max(a+1,(int)Math.Round(p.LoopEnd*video.Fps,MidpointRounding.AwayFromZero));
         var exit=Math.Max(0,(int)Math.Round(p.ExitDuration*video.Fps,MidpointRounding.AwayFromZero));
         end=p.ExitEnabled==false?b:Math.Max(end,b+exit);
-        return new(video.Fps,a,b,end,true,p.WebmRepeats,p.ExitEnabled!=false&&p.ExitFade){ExitEnabled=p.ExitEnabled!=false,RestFrames=(int)Math.Round(p.LoopRest*video.Fps,MidpointRounding.AwayFromZero),RestMode=p.RestMode};
+        return new(video.Fps,a,b,end,true,p.WebmRepeats,p.ExitEnabled!=false&&p.ExitFade){ExitEnabled=p.ExitEnabled!=false,RestFrames=(int)Math.Round(p.LoopRest*video.Fps,MidpointRounding.AwayFromZero),RestMode=p.RestMode,FocusFrames=focus};
     }
     public void ValidateWebm()
     {if(WebmDuration>3630)throw new InvalidDataException("반복을 포함한 WebM이 1시간30초를 넘습니다. 반복 횟수 또는 구간 길이를 줄이세요.");}
     public int WebmSourceFrame(int frame)
     {
-        frame=Math.Clamp(frame,0,WebmFrameCount-1);
+        frame=Math.Clamp(frame,0,TimelineWebmFrameCount-1);
         if(!Enabled||frame<IntroFrames)return frame;
         var offset=frame-IntroFrames;
         var loops=LoopFrames*Repeats+RestFrames*(Repeats-1);

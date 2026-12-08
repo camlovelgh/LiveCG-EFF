@@ -39,6 +39,8 @@ public record ExtractionOptions
     public int Feather { get; set; }=1;
     public bool IncludeShadow { get; set; }=true;
     public bool PreserveInterior { get; set; }=true;
+    public bool RangeMode { get; set; }
+    public IReadOnlyList<string> BackgroundColors { get; set; }=[];
 }
 public sealed class MaskBuffer(int width,int height,byte[] alpha)
 {
@@ -124,29 +126,38 @@ public static class ObjectExtractor
         byte Median(Func<SKColor,byte> component)=>opaque.Select(component).Order().ElementAt(opaque.Length/2);
         return new(Median(c=>c.Red),Median(c=>c.Green),Median(c=>c.Blue));
     }
-    public static MaskBuffer Extract(SKBitmap crop,ExtractionOptions options)
+    public static MaskBuffer Extract(SKBitmap crop,ExtractionOptions options,CancellationToken cancellation=default)
     {
         if((long)crop.Width*crop.Height>16000000||options.Tolerance is <0 or >255||options.Feather is <0 or >6)throw new InvalidDataException("분리 범위·허용오차·가장자리를 확인하세요.");
         var background=options.Background??GuessBackground(crop);var mode=options.Mode;
         if(mode==ExtractionMode.Auto)mode=background.Alpha<32?ExtractionMode.Transparency:ExtractionMode.BackgroundColor;
         var bytes=new byte[crop.Width*crop.Height];var tolerance=options.Tolerance*(options.IncludeShadow?.65:1);
-        for(var y=0;y<crop.Height;y++)for(var x=0;x<crop.Width;x++)
+        var samples=options.RangeMode?options.BackgroundColors.Select(SKColor.Parse).ToArray():[];
+        var gradient=options.RangeMode&&mode==ExtractionMode.BackgroundColor?BackgroundRepair.Gradient(crop):null;
+        static int Distance(SKColor a,SKColor b)=>(a.Red-b.Red)*(a.Red-b.Red)+(a.Green-b.Green)*(a.Green-b.Green)+(a.Blue-b.Blue)*(a.Blue-b.Blue);
+        for(var y=0;y<crop.Height;y++)
         {
+            cancellation.ThrowIfCancellationRequested();
+            for(var x=0;x<crop.Width;x++)
+            {
             var c=crop.GetPixel(x,y);byte value;
             if(mode==ExtractionMode.Transparency)value=(byte)(c.Alpha>0?255:0);
             else
             {
-                var distance=Math.Sqrt(Math.Pow(c.Red-background.Red,2)+Math.Pow(c.Green-background.Green,2)+Math.Pow(c.Blue-background.Blue,2));
+                var squared=Distance(c,gradient?.Invoke(x,y)??background);
+                foreach(var sample in samples)squared=Math.Min(squared,Distance(c,sample));
+                var distance=Math.Sqrt(squared);
                 value=(byte)(c.Alpha==0?0:Math.Clamp((distance-tolerance)/12,0,1)*255);
             }
             bytes[y*crop.Width+x]=value;
+            }
         }
         if(mode==ExtractionMode.BackgroundColor&&options.PreserveInterior)
         {
             var visited=new bool[bytes.Length];var queue=new int[bytes.Length];var head=0;var tail=0;
             void Enqueue(int index){if(visited[index]||bytes[index]==255)return;visited[index]=true;queue[tail++]=index;}
             for(var x=0;x<crop.Width;x++){Enqueue(x);Enqueue((crop.Height-1)*crop.Width+x);}for(var y=0;y<crop.Height;y++){Enqueue(y*crop.Width);Enqueue(y*crop.Width+crop.Width-1);}
-            while(head<tail){var i=queue[head++];var x=i%crop.Width;var y=i/crop.Width;if(x>0)Enqueue(i-1);if(x+1<crop.Width)Enqueue(i+1);if(y>0)Enqueue(i-crop.Width);if(y+1<crop.Height)Enqueue(i+crop.Width);}
+            while(head<tail){if((head&4095)==0)cancellation.ThrowIfCancellationRequested();var i=queue[head++];var x=i%crop.Width;var y=i/crop.Width;if(x>0)Enqueue(i-1);if(x+1<crop.Width)Enqueue(i+1);if(y>0)Enqueue(i-crop.Width);if(y+1<crop.Height)Enqueue(i+crop.Width);}
             for(var i=0;i<bytes.Length;i++)bytes[i]=(byte)(visited[i]||crop.GetPixel(i%crop.Width,i/crop.Width).Alpha==0?0:255);
         }
         if(options.Feather>0)

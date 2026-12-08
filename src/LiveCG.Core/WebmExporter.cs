@@ -53,6 +53,9 @@ public sealed class WebmExporter(string executable)
         using var source=SourceImage.Read(job)??throw new InvalidDataException("이미지를 읽을 수 없습니다.");
         using var scene = new EffectScene(source);
         var renderRegions=SectionRules.RenderRegions(job);scene.Validate(renderRegions);
+        var focus=plan.FocusFrames>0?job.BlurFocus?.ForOutput(renderRegions):null;
+        focus?.Validate();
+        using var focusVideo=focus is null?null:new BlurFocusVideo(source,focus,renderRegions,video.Fps);
         using var process=new Process { StartInfo=new ProcessStartInfo(executable) {UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true} };
         string[] args=["-hide_banner","-loglevel","error","-y","-f","rawvideo","-pixel_format","bgra","-video_size",$"{source.Width}x{source.Height}",
             "-framerate",video.Fps.ToString(),"-i","pipe:0","-an","-c:v","libvpx-vp9","-pix_fmt","yuva420p","-b:v","0","-crf",video.Crf.ToString(),
@@ -71,7 +74,9 @@ public sealed class WebmExporter(string executable)
                 {
                     cancellation.ThrowIfCancellationRequested();
                     var sourceTime=(double)plan.WebmSourceFrame(frame)/video.Fps;
-                    using var rendered=plan.RenderFrame(scene,renderRegions,video,sourceTime,plan.WebmRest(frame));
+                    using var rendered=focusVideo is not null&&frame>=plan.TimelineWebmFrameCount
+                        ? focusVideo.Render(frame-plan.TimelineWebmFrameCount)
+                        : plan.RenderFrame(scene,renderRegions,video,sourceTime,plan.WebmRest(frame));
                     using var image=SKImage.FromBitmap(rendered);
                     if(!image.ReadPixels(straight.Info,straight.GetPixels(),straight.RowBytes,0,0))throw new IOException("영상 프레임 알파 변환 실패");
                     Marshal.Copy(straight.GetPixels(),bytes,0,bytes.Length);
