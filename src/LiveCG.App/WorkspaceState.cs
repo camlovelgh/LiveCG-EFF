@@ -36,6 +36,7 @@ public class WorkspaceState
     public bool EffectsDetached { get; set; }
     public bool FocusMode { get; set; }
     public bool AutoFocus { get; set; }=true;
+    public bool HighlightPlacementSnap { get; set; }=true;
     public double RightWidth { get; set; }=335;
     public double LayerPanelHeight { get; set; }=240;
     public double LeftWidth { get; set; }=280;

@@ -24,6 +24,8 @@ internal sealed class BlurFocusWindow : Window
     private readonly Button _editHighlight = new(){Content="강조 배치 편집",Margin=new Thickness(2)};
     private readonly Button _editGraphic = new(){Content="교체 배치 편집",Margin=new Thickness(2)};
     private readonly Button _editPreview = new(){Content="재생 화면",Margin=new Thickness(2)};
+    private readonly CheckBox _snapHighlight = new(){Content="배치 스냅",IsChecked=true,VerticalAlignment=VerticalAlignment.Center,
+        ToolTip="화면 가장자리와 가로·세로 중앙에 붙입니다. Ctrl을 누른 채 끌면 잠시 풀립니다."};
     private readonly TextBlock _editHint = new(){TextWrapping=TextWrapping.Wrap};
     private readonly Slider _strokeSlider;
     private readonly TextBox _strokeInput;
@@ -43,6 +45,11 @@ internal sealed class BlurFocusWindow : Window
     private Point _orderPointer;
     private int _dragIndex=-1;
     public BlurFocus? Result { get; private set; }
+    public bool SnapPlacement
+    {
+        get => _snapHighlight.IsChecked == true;
+        set => _snapHighlight.IsChecked = value;
+    }
 
     public BlurFocusWindow(ImageJob job, Guid? selected, int fps)
     {
@@ -81,6 +88,9 @@ internal sealed class BlurFocusWindow : Window
         Add(previewActions, "처음부터", ReturnToClean);
         var editActions=Row(controls);
         editActions.Children.Add(_editHighlight);editActions.Children.Add(_editGraphic);editActions.Children.Add(_editPreview);
+        editActions.Children.Add(_snapHighlight);
+        _snapHighlight.Checked+=(_,_)=>_preview.SnapHighlightPlacement=true;
+        _snapHighlight.Unchecked+=(_,_)=>{_preview.SnapHighlightPlacement=false;_preview.ClearSnapGuides();};
         _editHighlight.Click+=(_,_)=>SetEditMode(BlurFocusEditMode.Highlight);
         _editGraphic.Click+=(_,_)=>SetEditMode(BlurFocusEditMode.Graphic);
         _editPreview.Click+=(_,_)=>SetEditMode(BlurFocusEditMode.Preview);
@@ -455,6 +465,7 @@ internal sealed class BlurFocusWindow : Window
         _editHighlight.IsEnabled=step is not null&&_preview.EditMode!=BlurFocusEditMode.Highlight;
         _editGraphic.IsEnabled=step?.Graphic is not null&&_preview.EditMode!=BlurFocusEditMode.Graphic;
         _editPreview.IsEnabled=_preview.EditMode!=BlurFocusEditMode.Preview;
+        _snapHighlight.Visibility=_preview.EditMode==BlurFocusEditMode.Highlight?Visibility.Visible:Visibility.Collapsed;
         _transition.IsEnabled=step is not null&&_preview.EditMode==BlurFocusEditMode.Preview;
         _editHint.Text=_preview.EditMode switch
         {

@@ -16,8 +16,18 @@ public partial class MainWindow
         StopPlayback();
         try
         {
-            var editor = new BlurFocusWindow(job, _region?.Id, ResolvedVideo.Fps) { Owner = this };
-            if (editor.ShowDialog() != true) return;
+            var editor = new BlurFocusWindow(job, _region?.Id, ResolvedVideo.Fps)
+            {
+                Owner = this,
+                SnapPlacement = _workspace.HighlightPlacementSnap
+            };
+            var applied = editor.ShowDialog() == true;
+            if (_workspace.HighlightPlacementSnap != editor.SnapPlacement)
+            {
+                _workspace.HighlightPlacementSnap = editor.SnapPlacement;
+                SaveWorkspace();
+            }
+            if (!applied) return;
             job.BlurFocus = editor.Result;
             MarkEdited();
             Notify(job.BlurFocus is null ? "순차 블러 강조 해제" : "순차 블러 강조 적용 · OBS 단축키로 전환");
