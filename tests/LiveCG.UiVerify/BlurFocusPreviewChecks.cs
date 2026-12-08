@@ -56,6 +56,17 @@ internal static class BlurFocusPreviewChecks
             var strength = (ComboBox)type.GetField("_strength", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
             strength.SelectedIndex = 4;
             check(Pixel(17, 50).Red > 240 && Pixel(17, 50).Green < 15, "strength change immediately enlarges selected pixels");
+            var steps = (List<BlurFocusStep>)type.GetField("_steps", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+            var custom=controls.OfType<CheckBox>().Single(box=>Equals(box.Content,"확대량 직접 조절"));
+            var border=controls.OfType<CheckBox>().Single(box=>Equals(box.Content,"강조 영역 테두리"));
+            custom.IsChecked=true;
+            border.IsChecked=true;
+            var top=Pixel(82,1);
+            check(steps[0].FitPercent==100&&top.Red>240&&top.Green>240&&top.Blue>240&&Pixel(80,50)==SKColors.Red,"screen fit centers the original aspect and draws a visible stroke at the output boundary");
+            controls.OfType<Slider>().Single(slider=>slider.Maximum==300).Value=15;
+            check((int)type.GetField("_transitionFrames",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)! == 15,"transition slider stores an exact frame count");
+            border.IsChecked=false;
+            custom.IsChecked=false;
             Click("다음 →");
             check(Equals(active.GetValue(preview), second.Id), "next previews the second area");
             Click("← 이전");
@@ -64,7 +75,6 @@ internal static class BlurFocusPreviewChecks
             check(active.GetValue(preview) is null && settings.BlurPixels == 0 && settings.Steps[0].Strength == StrengthLevel.Medium,
                 "full blur preview leaves saved settings unchanged");
 
-            var steps = (List<BlurFocusStep>)type.GetField("_steps", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
             using var graphicBitmap = new SKBitmap(32, 15);
             graphicBitmap.Erase(SKColors.Magenta);
             using var graphicImage = SKImage.FromBitmap(graphicBitmap);
@@ -94,19 +104,15 @@ internal static class BlurFocusPreviewChecks
             call.Invoke(window, [second.Id]);
             check(Equals(active.GetValue(preview), second.Id), "different direct call switches to its own region");
             call.Invoke(window, [first.Id]);
-            var mixInput = (TextBox)type.GetField("_mixInput", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
-            check(mixInput.Text == "10", "replacement mix defaults to ten frames");
-            mixInput.Text = "15";
-            check(steps[0].Graphic?.MixFrames == 15, "mix frame input sets the selected graphic length exactly");
             var scrub = previewType.GetMethod("Scrub")!;
+            scrub.Invoke(preview, [first.Id, .5, 0d]);
+            check(Pixel(75,64)==image.GetPixel(75,64),"the replacement is transparent at the start");
             scrub.Invoke(preview, [first.Id, .5, .5]);
-            check(Pixel(120, 82) != SKColors.Magenta && Pixel(17,50).Red > 240 && Pixel(17,50).Green < 15,
-                "preview shows the fully enlarged region before the image begins to mix");
-            scrub.Invoke(preview, [first.Id, .5, .75]);
-            var midpoint = Pixel(120, 82);
-            check(midpoint.Red is > 100 and < 240 && midpoint.Blue is > 100 and < 240, "preview shows the half-mixed image at half the requested frame count");
+            var midpoint = Pixel(75,64);
+            check(midpoint.Red is >35 and <150 && midpoint.Blue is >35 and <150 && midpoint.Green<15&&Pixel(120,82)!=SKColors.Magenta,
+                "replacement is already visible between the original and final placements halfway through enlargement");
             scrub.Invoke(preview, [first.Id, .5, 1d]);
-            check(Pixel(120, 82) == SKColors.Magenta, "preview shows replacement at the chosen location after transition");
+            check(Pixel(120, 82) == SKColors.Magenta, "replacement reaches full opacity and size when enlargement ends");
 
             var element = (FrameworkElement)preview;
             element.Measure(new Size(160, 100));
