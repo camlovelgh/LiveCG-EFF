@@ -219,12 +219,21 @@ async function verifyBlurFocus(){
         check(true,'previous after scene transition starts at the last entry and next returns to clean');
         await key('F9');await ready(s=>settled(0,s));
         check(true,'next starts at the first entry in the authored order');
+        const full=await pixels();
+        check(full(80,50)[2]>225&&full(80,50)[0]<25&&full(80,1)[0]>225&&full(80,1)[1]>225&&full(80,1)[2]<40,
+            'full-screen fit centers the enlarged region and preserves the chosen outline');
         await key('F10');await ready(s=>settled(-2,s));
         await key('F10');await ready(s=>settled(2,s));
-        await key('F10');await ready(s=>s?.focusIndex===1&&s.focusWeights[1]>.8&&s.focusWeights[1]<1&&s.focusGraphic===0);
-        await ready(s=>settled(1,s)&&s.focusGraphic>0&&s.focusGraphic<1);
+        await key('F10');await ready(s=>s?.focusIndex===1&&s.focusWeights[1]>.30&&s.focusWeights[1]<.58&&Math.abs(s.focusGraphic-s.focusWeights[1])<.001);
+        const middle=await pixels();
+        let blended=false;
+        for(let y=54;y<81&&!blended;y++)for(let x=64;x<121;x++){
+            const [r,g,b]=middle(x,y);
+            if(g-r>20&&b-r>20){blended=true;break;}
+        }
+        check(blended&&middle(136,84)[0]>25,'replacement visibly grows and mixes between the original and final positions');
         await ready(s=>settled(1,s)&&s.focusGraphic===1);
-        check(true,'previous follows authored order and the ten-frame graphic mix starts after zoom reaches full size');
+        check(true,'previous follows authored order and the replacement finishes with the zoom');
         async function checkGraphic(color,description){
             let sample;
             for(let i=0;i<12;i++){

@@ -546,10 +546,13 @@
     }
     const focus = data.blurFocus;
     const focusRegion = id => data.regions.find(region => region.id === id);
-    const focusBounds = region => ({
-        x:region.bounds.x * canvas.width, y:region.bounds.y * canvas.height,
-        width:region.bounds.width * canvas.width, height:region.bounds.height * canvas.height
+    const focusPixels = bounds => ({
+        x:bounds.x * canvas.width, y:bounds.y * canvas.height,
+        width:bounds.width * canvas.width, height:bounds.height * canvas.height
     });
+    const interpolateFocus = (a,b,p) => ({x:a.x+(b.x-a.x)*p,y:a.y+(b.y-a.y)*p,
+        width:a.width+(b.width-a.width)*p,height:a.height+(b.height-a.height)*p});
+    const focusBounds = region => focusPixels(region.bounds);
     const blurRegion = focus && focusRegion(focus.backgroundId);
     const background = !!(focus?.wholeFrame || blurRegion);
     const focusSteps = focus?.steps.map((step,index) => ({ ...step, directSlot:step.directSlot??index+1, region: focusRegion(step.regionId) })) ?? [];
@@ -557,8 +560,7 @@
     const timelineBeforeFocus = !!background && focus.playTimelineBeforeFocus === true;
     let heldTimeline = null;
     let focusIndex = cleanFocus, focusFrom = [], graphicFrom = [], blurFrom = 0, focusChange = 0, focusStarted = false;
-    const focusZoomMs = (focus?.seconds ?? 0) * 1000;
-    const focusMixMs = graphic => graphic ? (1000 * (graphic.mixFrames ?? 10)) / fps : 0;
+    const focusZoomMs = 1000 * (focus?.transitionFrames ?? Math.max(1,Math.round((focus?.seconds ?? .45)*fps))) / fps;
     const focusProgress = now => focusStarted ? clamp((now - focusChange) / focusZoomMs) : 1;
     const focusEase = now => { const p = focusProgress(now); return p * p * (3 - 2 * p); };
     const focusBlur = now => {
@@ -572,11 +574,7 @@
     function graphicBlend(step,index,now) {
         if(!step.graphic)return 0;
         const old=graphicFrom[index]??0;
-        if (index !== focusIndex) return old;
-        const elapsed = now - focusChange;
-        if (elapsed <= focusZoomMs) return old * (1 - focusEase(now));
-        const p = clamp((elapsed - focusZoomMs) / focusMixMs(step.graphic));
-        return p * p * (3 - 2 * p);
+        return index === focusIndex ? old + (1 - old) * focusEase(now) : old;
     }
     const canControlFocus = () => background && focusSteps.length && loaded && !waitingForProgram && programActive !== false &&
         !(obsHost && programActive === null && data.playback.replayOnShow);
@@ -605,8 +603,10 @@
     function drawBlurFocus() {
         if (!background || !focusStarted || waitingForProgram || programActive === false || manualTime !== null || manualElapsed !== null)
             return;
+        const now = performance.now();
+        if (focusIndex === cleanFocus && focusProgress(now) >= 1) return;
         const snapshot = copy("blur-focus-scene", canvas);
-        const amount = focus.blurPixels * focusBlur(performance.now());
+        const amount = focus.blurPixels * focusBlur(now);
         if (amount > 0) {
             const composite = blank("blur-focus-composite", canvas.width, canvas.height);
             const paint = composite.getContext("2d");
@@ -618,14 +618,16 @@
             ctx.drawImage(composite, 0, 0);
             ctx.restore();
         }
-        const now = performance.now(), weights = focusWeights(now);
+        const weights = focusWeights(now);
         const layers = focusSteps.map((step, i) => ({ step, i })).filter(({step,i}) => step.region && weights[i] > 0);
         layers.sort((a, b) => Number(a.i === focusIndex) - Number(b.i === focusIndex));
         for (const { step, i } of layers) {
             const weight = weights[i];
             const area = focusBounds(step.region);
-            const cx = area.x + area.width / 2, cy = area.y + area.height / 2;
-            const scale = 1 + (step.scale - 1) * weight;
+            const presetScale = step.scale ?? 1;
+            const end = step.target ? focusPixels(step.target) : { x:area.x-area.width*(presetScale-1)/2,
+                y:area.y-area.height*(presetScale-1)/2,width:area.width*presetScale,height:area.height*presetScale };
+            const current = interpolateFocus(area,end,weight), scale = current.width/area.width;
             const swap = graphicBlend(step,i,now);
             // Combine the two premultiplied contributions before drawing over the blurred scene.
             const mix = swap > 0 && swap < 1 ? blank("blur-focus-mix", canvas.width, canvas.height) : null;
@@ -633,17 +635,26 @@
             if (swap < 1) {
                 target.save();
                 target.globalAlpha = weight * (1 - swap);
-                target.translate(cx, cy); target.scale(scale, scale); target.translate(-cx, -cy);
-                target.clip(shape(step.region, area), "evenodd");
+                target.translate(current.x,current.y); target.scale(scale,scale); target.translate(-area.x,-area.y);
+                const outline=shape(step.region,area);
+                target.save();
+                target.clip(outline, "evenodd");
                 target.drawImage(snapshot, 0, 0);
+                target.restore();
+                if (step.stroke) {
+                    target.strokeStyle=step.stroke.color;target.lineWidth=step.stroke.width/scale;
+                    target.stroke(outline);
+                }
                 target.restore();
             }
             if (swap > 0) {
-                const b=step.graphic.bounds;
+                const graphic=step.graphic;
+                const b=focusPixels(interpolateFocus(graphic.startBounds??graphic.bounds,graphic.bounds,weight));
                 target.save();
                 if (mix) target.globalCompositeOperation = "lighter";
                 target.globalAlpha = weight * swap;
-                target.drawImage(image(step.graphic.image),b.x*canvas.width,b.y*canvas.height,b.width*canvas.width,b.height*canvas.height);
+                target.drawImage(image(graphic.image),b.x,b.y,b.width,b.height);
+                if(step.stroke){target.strokeStyle=step.stroke.color;target.lineWidth=step.stroke.width;target.strokeRect(b.x,b.y,b.width,b.height);}
                 target.restore();
             }
             if (mix) ctx.drawImage(mix, 0, 0);
@@ -735,7 +746,7 @@
                 // Keep the price readable while letting the rest of the scene wait on its entrance frame.
                 const parked = data.playback.replayOnShow && awaitingActivation() && manualTime === null && manualElapsed === null;
                 const movingFocus = focusStarted && programActive !== false && manualTime === null && manualElapsed === null &&
-                    now <= focusChange + focusZoomMs + focusMixMs(focusSteps[focusIndex]?.graphic);
+                    now <= focusChange + focusZoomMs;
                 const settledFocus = !movingFocus && lastFrame === "focus-transition";
                 const key = parked ? "obs-preview" : movingFocus ? "focus-transition" : frame + (rest ? ":rest" : "");
                 if (movingFocus || settledFocus || key !== lastFrame) {

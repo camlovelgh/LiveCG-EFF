@@ -70,7 +70,7 @@ internal static class BlurFocusChecks
         var enhancedFolder=Directory.CreateDirectory(Path.Combine(fixture,"advanced")).FullName;
         enhanced.SourcePath=Path.Combine(enhancedFolder,"강조 교체.png");
         File.Copy(source,enhanced.SourcePath);
-        enhanced.BlurFocus=restored.BlurFocus! with { Seconds=1.4,Steps=[forwardSlots[2],
+        enhanced.BlurFocus=restored.BlurFocus! with { Seconds=1.4,Steps=[forwardSlots[2] with {FitPercent=100,Stroke=new(4,"#FFFF00")},
             forwardSlots[0] with{Graphic=Graphic(SKColors.Cyan)},forwardSlots[1]] };
         if(enhanced.BlurFocus.Steps.Select(step=>step.DirectSlot).SequenceEqual(new int?[]{3,1,2})==false)
             throw new InvalidDataException("Direct slots changed after sorting.");
@@ -78,20 +78,22 @@ internal static class BlurFocusChecks
         DocumentStore.Save(enhancedProject,new ProjectDocument{Jobs=[enhanced]});
         var legacy = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(enhancedProject))!;
         var legacyGraphic = legacy["Jobs"]![0]!["BlurFocus"]!["Steps"]![1]!["Graphic"]!.AsObject();
-        legacyGraphic.Remove("MixFrames");
+        legacyGraphic["MixFrames"] = 10;
         legacyGraphic["Start"] = .6;
         legacyGraphic["Fade"] = .3;
         File.WriteAllText(enhancedProject, legacy.ToJsonString());
         enhanced=DocumentStore.Load<ProjectDocument>(enhancedProject).Jobs.Single();
-        if (enhanced.BlurFocus!.Steps[1].Graphic is not { MixFrames: 10 } saved)
-            throw new InvalidDataException("A legacy graphic did not receive the default ten-frame mix.");
-        foreach (var fps in new[] {24, 30, 60})
-        {
-            var zoom = enhanced.BlurFocus.Seconds;
-            var midpoint = saved.BlendAt(zoom + 5d / fps, zoom, fps);
-            if (saved.BlendAt(zoom, zoom, fps) != 0 || Math.Abs(midpoint - .5) > .0001 || saved.BlendAt(zoom + 10d / fps, zoom, fps) < .9999)
-                throw new InvalidDataException($"The ten-frame mix did not follow the zoom at {fps} fps.");
-        }
+        var focus=enhanced.BlurFocus!;
+        if(focus.Steps[1].Graphic?.Bounds!=new NormalizedRect(.75,.75,.20,.2)||focus.FramesAt(24)!=34||focus.FramesAt(30)!=42||focus.FramesAt(60)!=84)
+            throw new InvalidDataException("Legacy focus graphics or transition seconds did not migrate.");
+        var original=third.Bounds;
+        var step=focus.Steps[0];
+        var target=step.TargetBounds(original,160,100);
+        if(Math.Abs(target.Y-.02)>1e-8||Math.Abs(target.Height-.96)>1e-8||Math.Abs(target.Width/target.Height-original.Width/original.Height)>1e-8)
+            throw new InvalidDataException("The full-screen fit distorts the region or clips its stroke.");
+        enhanced.BlurFocus=focus with{TransitionFrames=42};
+        if(enhanced.BlurFocus.FramesAt(24)!=42||enhanced.BlurFocus.FramesAt(60)!=42)
+            throw new InvalidDataException("Authored transition frame count changes when switching FPS.");
         var enhancedEntry=LinkedOutput.SourceTarget(enhanced,"");
         enhanced.OutputPath=enhancedEntry;
         await LinkedOutput.ExportAsync(enhanced,new(),enhancedEntry,default);
