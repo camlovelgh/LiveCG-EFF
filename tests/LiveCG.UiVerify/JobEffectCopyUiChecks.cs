@@ -132,18 +132,21 @@ internal static class JobEffectCopyUiChecks
         check(window.HandleEditorKey(Key.C, ModifierKeys.Control, timeline) && pasteBtn.IsEnabled && pasteMenu.IsEnabled,
             "Ctrl+C from timeline/editor also prepares 01 material effect bundle clipboard");
 
-        // Even if user multi-selects [01, 04(regionless)] first (switching _current to 04), clicking Copy finds 01!
+        // Adding a target to the selection keeps the active source visible for copy and batch apply.
         typeof(MainWindow).GetField("_jobEffectsClipboard", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, null);
         Call("UpdateJobEffectButtons");
         fileList.SelectedItems.Clear();
         fileList.SelectedItems.Add(srcJob);
         fileList.SelectedItems.Add(regionlessJob);
         Pump();
+        check(F<ImageJob>("_current")==srcJob,"adding a batch target keeps the active source image in the editor");
         copyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Pump();
         check(pasteBtn.IsEnabled, "clicking Copy when multi-selected falls back to the selected material that has effects");
 
         // Select all 4 jobs (including source & freshly imported regionless job) and paste via Ctrl+V while focus is on CopyJobEffectsButton (inside MaterialPanel)
+        fileList.SelectedItems.Clear();
+        fileList.SelectedItem=regionlessJob;
         Call("SelectAllFiles", window, new RoutedEventArgs());
         Pump();
         var history = F<EditHistory>("_history");

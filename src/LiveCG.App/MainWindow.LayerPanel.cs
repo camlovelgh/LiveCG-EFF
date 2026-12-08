@@ -27,10 +27,116 @@ public partial class MainWindow
         void Item(string text,Action<EffectRegion> action){var m=new MenuItem{Header=text};m.Click+=(_,_)=>{if(_layerMenuTarget is { } r&&!_busy)action(r);};menu.Items.Add(m);}
         Item("이름 변경  F2",BeginLayerRename);Item("표시 / 숨김",ToggleLayer);Item("위치 잠금 / 해제",ToggleLayerLock);
         Item("위로 이동",r=>MoveLayer(r,-1));Item("아래로 이동",r=>MoveLayer(r,1));menu.Items.Add(new Separator());
-        Item("복제",r=>{SelectRegion(r);DuplicateRegion(this,new RoutedEventArgs());});Item("삭제",r=>{SelectRegion(r);DeleteRegion(this,new RoutedEventArgs());});
-        RegionList.ContextMenu=menu;RegionList.PreviewMouseRightButtonDown+=(_,e)=>{var item=Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject);_layerMenuTarget=item?.DataContext as EffectRegion??_region;if(_layerMenuTarget is not null)SelectRegion(_layerMenuTarget);};
+        MenuItem Command(string label,RoutedEventHandler action)
+        {var entry=new MenuItem{Header=label};entry.Click+=action;menu.Items.Add(entry);return entry;}
+        var copy=Command("선택 레이어 복사  Ctrl+C",CopyLayersClick);
+        var paste=Command("레이어 붙여넣기  Ctrl+V",PasteLayersClick);
+        var group=Command("그룹 묶기  Ctrl+G",GroupLayersClick);
+        var ungroup=Command("그룹 해제  Ctrl+Shift+G",(_,_)=>UngroupSelectedGroup());
+        menu.Items.Add(new Separator());
+        var duplicate=Command("선택 레이어 복제",DuplicateRegion);
+        var delete=Command("선택 레이어 삭제",DeleteRegion);
+        menu.Opened+=(_,_)=>
+        {
+            var count=SelectedRegions().Count;
+            copy.IsEnabled=duplicate.IsEnabled=delete.IsEnabled=!_busy&&count>0;
+            paste.IsEnabled=!_busy&&_current is not null&&_regionClipboard is not null;
+            group.IsEnabled=!_busy&&count>1;
+            ungroup.IsEnabled=!_busy&&ActiveLayerGroup() is not null;
+        };
+        RegionList.ContextMenu=menu;
+        RegionList.PreviewMouseRightButtonDown+=(_,e)=>
+        {
+            var item=Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+            _layerMenuTarget=item?.DataContext as EffectRegion??_region;
+            if(_layerMenuTarget is { } target&&!RegionList.SelectedItems.Contains(target))SelectRegion(target);
+        };
         RegionList.DragLeave+=(_,_)=>ClearLayerDropGuide();
     }
+    public List<EffectRegion> SelectedRegions()
+    {
+        if(_current is null)return [];
+        var selected=RegionList.SelectedItems.Cast<EffectRegion>().Select(r=>r.Id).ToHashSet();
+        if(selected.Count==0&&_region is not null)selected.Add(_region.Id);
+        return _current.Regions.Where(r=>selected.Contains(r.Id)).ToList();
+    }
+    public void SelectRegionsInPanel(IReadOnlyList<EffectRegion> regions)
+    {
+        var visible=regions.Where(r=>RegionList.Items.Contains(r)).ToList();
+        if(visible.Count==0){SelectRegion(null);return;}
+        SelectRegion(visible[0]);
+        var prior=_loading;_loading=true;
+        foreach(var region in visible.Skip(1))RegionList.SelectedItems.Add(region);
+        _loading=prior;
+        UpdateSelectionLabel();
+    }
+    private void UpdateLayerActions()
+    {
+        if(CopyLayersButton is null)return;
+        CopyLayersButton.IsEnabled=!_busy&&_region is not null;
+        PasteLayersButton.IsEnabled=!_busy&&_current is not null&&_regionClipboard is not null;
+        GroupLayersButton.IsEnabled=!_busy&&RegionList.SelectedItems.Count>1;
+    }
+    private static List<EffectRegion> CloneLayerSelection(IReadOnlyList<EffectRegion> source)
+    {
+        var copies=LayerGraph.Copy(source);
+        var instances=new Dictionary<Guid,Guid>();var sequences=new Dictionary<Guid,Guid>();
+        foreach(var clip in copies.SelectMany(r=>r.Clips))
+        {
+            if(clip.AssetInstanceId is { } instance){if(!instances.TryGetValue(instance,out var id))instances[instance]=id=Guid.NewGuid();clip.AssetInstanceId=id;}
+            if(clip.SequenceId is { } sequence){if(!sequences.TryGetValue(sequence,out var id))sequences[sequence]=id=Guid.NewGuid();clip.SequenceId=id;}
+        }
+        return copies;
+    }
+    private bool IsFocusLayer(EffectRegion r)=>_current?.BlurFocus is { } focus&&(focus.BackgroundId==r.Id||focus.Steps.Any(s=>s.RegionId==r.Id));
+    private EffectRegion? ActiveLayerGroup()=>_region is { Role:RegionRole.Group } group?group:_current?.Regions.FirstOrDefault(r=>r.Role==RegionRole.Group&&r.Id==_region?.ParentId);
+    public EffectRegion? GroupSelectedLayers()
+    {
+        if(_busy||_current is null||!CommitClip(true)||!CommitRegion(true)||!CommitMask(true))return null;
+        var layers=_current.Regions;
+        var selected=SelectedRegions();
+        if(selected.Count<2){Notify("Ctrl 또는 Shift로 레이어를 2개 이상 선택하세요.");return null;}
+        var groups=selected.Where(r=>r.Role==RegionRole.Group).ToHashSet();
+        if(groups.Any(r=>r.Clips.Count>0||r.Masks.Count>0||!r.Enabled||IsFocusLayer(r)))
+        {Notify("효과, 마스크 또는 방송 강조를 가진 그룹은 유지됩니다. 묶을 개별 레이어를 선택하세요.");return null;}
+        var groupIds=groups.Select(g=>g.Id).ToHashSet();
+        var members=layers.Where(r=>!groups.Contains(r)&&(selected.Contains(r)||r.ParentId is { } parent&&groupIds.Contains(parent))).ToList();
+        if(members.Count<2||layers.Count-groups.Count+1>100){Notify("최소 2개 레이어가 필요하며 파일당 최대 100개입니다.");return null;}
+        StopPlayback();Preview.CancelGesture();TimelineEditor.CancelGesture();
+        var left=Math.Max(0,members.Min(r=>r.Bounds.X)-.02);var top=Math.Max(0,members.Min(r=>r.Bounds.Y)-.02);
+        var right=Math.Min(1,members.Max(r=>r.Bounds.X+r.Bounds.Width)+.02);var bottom=Math.Min(1,members.Max(r=>r.Bounds.Y+r.Bounds.Height)+.02);
+        var group=new EffectRegion{Name=$"그룹 {layers.Count(r=>r.Role==RegionRole.Group)+1}",Role=RegionRole.Group,Bounds=new NormalizedRect(left,top,right-left,bottom-top).Clamp(),ContentOnly=false,CutoutEnabled=false};
+        var position=layers.TakeWhile(r=>!selected.Contains(r)).Count(r=>!members.Contains(r));
+        layers.RemoveAll(groups.Contains);
+        foreach(var member in members){member.Role=RegionRole.EffectArea;member.ParentId=group.Id;}
+        layers.Insert(position,group);
+        LayerGraph.Validate(layers);
+        FinishLayerChange([group]);
+        Notify($"레이어 {members.Count}개를 {group.Name}으로 묶었습니다.");
+        return group;
+    }
+    public int UngroupSelectedGroup()
+    {
+        if(_busy||_current is null||ActiveLayerGroup() is not { } group||!CommitClip(true)||!CommitRegion(true)||!CommitMask(true))return 0;
+        StopPlayback();Preview.CancelGesture();TimelineEditor.CancelGesture();
+        var children=_current.Regions.Where(r=>r.ParentId==group.Id).ToList();
+        var index=_current.Regions.IndexOf(group);
+        _current.Regions.RemoveAll(children.Contains);
+        var keepGroup=group.Clips.Count>0||group.Masks.Count>0||IsFocusLayer(group)||children.Count==0;
+        if(keepGroup){group.Role=RegionRole.Object;group.Collapsed=false;index++;}else _current.Regions.Remove(group);
+        foreach(var child in children){child.Role=RegionRole.Object;child.ParentId=null;child.Enabled&=group.Enabled;}
+        _current.Regions.InsertRange(Math.Min(index,_current.Regions.Count),children);
+        LayerGraph.Validate(_current.Regions);
+        FinishLayerChange(children.Count>0?children:[group]);
+        Notify("그룹을 해제했습니다.");
+        return Math.Max(1,children.Count);
+    }
+    private void FinishLayerChange(IReadOnlyList<EffectRegion> selection)
+    {ClearMaskSelection();RefreshRegionList();SelectRegionsInPanel(selection);RefreshTimeline();MarkEdited();}
+    private void CopyLayersClick(object sender,RoutedEventArgs e)=>CopySelectedRegion();
+    private void PasteLayersClick(object sender,RoutedEventArgs e)=>PasteCopiedRegion();
+    private void GroupLayersClick(object sender,RoutedEventArgs e)=>GroupSelectedLayers();
+    private void UngroupLayersClick(object sender,RoutedEventArgs e)=>UngroupSelectedGroup();
     public void SetLayerPanelSize(double height,double width,bool save=false)
     {
         if(!double.IsFinite(height+width))return;_layerPanelHeight=Math.Clamp(height,110,480);_rightPanelWidth=Math.Clamp(width,280,700);ApplyPanelSizes();if(save)SaveWorkspace();
@@ -147,6 +253,8 @@ public partial class MainWindow
     {if(sender is Thumb { IsDragging:true } t)t.CancelDrag();_panelDragging=false;_rightPanelWidth=335;ApplyPanelSizes();SaveWorkspace();e.Handled=true;}
     private void TimelineSplitterDoubleClick(object sender,MouseButtonEventArgs e)
     {if(_focusMode||_previewWindow is not null)return;if(sender is Thumb { IsDragging:true } t)t.CancelDrag();_panelDragging=false;_timelineHeight=245;ApplyPanelSizes();SaveWorkspace();e.Handled=true;}
+    private void LayerSplitterDoubleClick(object sender,MouseButtonEventArgs e)
+    {if(sender is Thumb { IsDragging:true } t)t.CancelDrag();_panelDragging=false;_layerPanelHeight=240;ApplyPanelSizes();SaveWorkspace();e.Handled=true;}
     private void TimelineScrollChanged(object sender,ScrollChangedEventArgs e){if(Math.Abs(e.ViewportWidthChange)>.1)TimelineEditor?.Refresh();}
     private void CloseAreaDetails(object sender,RoutedEventArgs e)=>AreaDetailsPopup.IsOpen=false;
     private void ToolbarMouseWheel(object sender,MouseWheelEventArgs e)

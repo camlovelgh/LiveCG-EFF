@@ -9,7 +9,8 @@ internal static class EffectMotionRenderer
     public static bool IsRasterEffect(EffectKind kind)=>kind is EffectKind.Typewriter or EffectKind.Wave
         or EffectKind.Fragments or EffectKind.TearIn or EffectKind.CardFlip or EffectKind.InkSpread
         or EffectKind.FocusPull or EffectKind.EchoTrail or EffectKind.CenterCurtain or EffectKind.VenetianShutter
-        or EffectKind.IrisOpen or EffectKind.CharacterRotateRise or EffectKind.SplitConverge or EffectKind.TileAssemble;
+        or EffectKind.IrisOpen or EffectKind.CharacterRotateRise or EffectKind.SplitConverge or EffectKind.TileAssemble
+        or EffectKind.SpringDigitDrop;
     public static EffectClip? Active(IEnumerable<EffectClip> clips,double time)=>
         clips.LastOrDefault(clip=>time>=clip.Start&&time<clip.End&&IsRasterEffect(clip.Options.Kind));
 
@@ -82,8 +83,25 @@ internal static class EffectMotionRenderer
                 DrawSplitConverge(canvas,image,width,height,p,paint,x,y);return true;
             case EffectKind.TileAssemble:
                 DrawTileAssemble(canvas,image,width,height,p,power,paint,x,y);return true;
+            case EffectKind.SpringDigitDrop:
+                DrawSpringDigitDrop(canvas,image,width,height,p,power,paint,x,y);return true;
             default:return false;
         }
+    }
+
+    private static void DrawSpringDigitDrop(SKCanvas canvas,SKImage image,int width,int height,float progress,float power,SKPaint paint,float x,float y)
+    {
+        var count=Math.Clamp((int)Math.Round(width/Math.Max(1,height*.58),MidpointRounding.AwayFromZero),1,16);var original=paint.Color;
+        for(var i=0;i<count;i++)
+        {
+            var start=i/(float)count*.45f;var local=Math.Clamp((progress-start)/.55f,0,1);if(local<=0)continue;
+            var overshoot=local>=.999f?1f:1f-MathF.Exp(-6.5f*local)*MathF.Cos(local*MathF.PI*2.5f);
+            var left=i*width/(float)count;var right=(i+1)*width/(float)count;var colW=right-left;
+            var offsetY=-(1f-overshoot)*height*(.75f+.3f*power);
+            paint.Color=original.WithAlpha((byte)(original.Alpha*Math.Clamp(local*3.5f,0,1)));
+            canvas.DrawImage(image,SKRect.Create(left,0,colW,height),SKRect.Create(x+left,y+offsetY,colW,height),Sampling,paint);
+        }
+        paint.Color=original;
     }
 
     private static void DrawCharacterRotateRise(SKCanvas canvas,SKImage image,int width,int height,float progress,SKPaint paint,float x,float y)

@@ -1,0 +1,32 @@
+{
+  "SchemaVersion": 1,
+  "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2004",
+  "Name": "세로 라방 · 뷰티 윤광 별빛",
+  "Category": "세로방송 라이브커머스",
+  "Description": "초점 맞춤으로 부드럽게 등장한 뒤 고급스러운 별빛 트윙클이 은은하게 반짝입니다.",
+  "Favorite": false,
+  "IsNew": true,
+  "ThumbnailPng": "",
+  "Clips": [
+    {
+      "Section": "Intro",
+      "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2401",
+      "Start": 0,
+      "Duration": 0.7,
+      "Options": { "Kind": "FocusPull", "Strength": "Medium", "Speed": 1 },
+      "Enabled": true,
+      "Loop": false,
+      "LoopPeriod": 1
+    },
+    {
+      "Section": "Loop",
+      "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2402",
+      "Start": 0.7,
+      "Duration": 2.0,
+      "Options": { "Kind": "StarTwinkle", "Strength": "Medium", "Speed": 1 },
+      "Enabled": true,
+      "Loop": true,
+      "LoopPeriod": 2.0
+    }
+  ]
+}

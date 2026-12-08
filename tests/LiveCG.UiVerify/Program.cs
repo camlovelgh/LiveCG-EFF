@@ -180,6 +180,7 @@ internal static class Program
             if(args.Contains("--copied-region-shift")){CopiedRegionHorizontalDragChecks.Run(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
             if(args.Contains("--panes-ui")){TestFixtures.Create(folder);var secondPng=Path.Combine(folder,"두 번째 PNG.png");File.Copy(Path.Combine(folder,"타임라인 예제.png"),secondPng,true);OutputUiChecks.Run(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
             if(args.Contains("--effect-insertion")){TestFixtures.Create(folder);BroadcastUiChecks.RunInsertion(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
+            if(args.Contains("--layer-editing")){TestFixtures.Create(folder);LayerPanelUiChecks.RunEditing(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
             Check(window.FindName("TimelineEditor") is not null,"professional track timeline exists");
             Check(window.FindName("RegionX") is null&&window.FindName("RegionY") is null,"numeric spatial coordinates removed");
             Check(window.FindName("IntensitySlider") is null&&Control<ComboBox>(window,"StrengthBox").Items.Count==5,"strength has exactly five choices");
@@ -197,11 +198,11 @@ internal static class Program
             var basic=Control<System.Windows.Controls.Primitives.UniformGrid>(window,"EffectsGrid").Children.OfType<EffectThumbnail>().ToList();
             var added=Control<System.Windows.Controls.Primitives.UniformGrid>(window,"NewEffectsGrid").Children.OfType<EffectThumbnail>().ToList();
             Check(basic.Count==18&&basic.All(thumb=>!ProductInfo.IsRetiredEffect(thumb.Kind)&&!ProductInfo.IsNewEffect(thumb.Kind)),"basic tab excludes retired and new effects");
-            Check(added.Count==27&&added.All(thumb=>ProductInfo.IsNewEffect(thumb.Kind)),"NEW tab contains all new thumbnail effects");
+            Check(added.Count==35&&added.All(thumb=>ProductInfo.IsNewEffect(thumb.Kind)),"NEW tab contains all 35 thumbnail effects");
             Check(window.FindName("EffectSearchBox") is null&&window.FindName("EffectCategoryBox") is null&&
                 window.FindName("NewEffectSearch") is null&&window.FindName("NewEffectCategory") is null,
                 "built-in and new effect tabs have no search or category controls");
-            Check(Control<ItemsControl>(window,"BundledPresets").Items.Count==19,"NEW tab includes nineteen built-in editable presets");
+            Check(Control<ItemsControl>(window,"BundledPresets").Items.Count==23,"NEW tab includes 23 built-in editable presets");
             Check(typeof(MainWindow).GetMethod("Redetect",BindingFlags.NonPublic|BindingFlags.Instance) is null,"automatic detection UI handler removed");
             Check(Control<ComboBox>(window,"FpsBox").Text=="60","saved default fps restored");
             var path=TestFixtures.Create(folder);var secondPath=Path.Combine(folder,"두 번째 PNG.png");File.Copy(path,secondPath,true);

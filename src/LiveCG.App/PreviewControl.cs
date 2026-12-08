@@ -308,7 +308,10 @@ public sealed partial class PreviewControl : SKElement, IDisposable
         var key=(Time,ShowEffects,OutputOpacity,RestDisplay,_revision);
         if(_frameKey!=key)
         {
-            _cachedImage?.Dispose();_cachedFrame?.Dispose();_cachedFrame=new SKBitmap(_source.Width,_source.Height);using(var cached=new SKCanvas(_cachedFrame))
+            _cachedImage?.Dispose();_cachedImage=null;
+            if(_cachedFrame is null||_cachedFrame.Width!=_source.Width||_cachedFrame.Height!=_source.Height)
+            {_cachedFrame?.Dispose();_cachedFrame=new SKBitmap(_source.Width,_source.Height);}
+            using(var cached=new SKCanvas(_cachedFrame))
             {cached.Clear(SKColors.Transparent);var renderRegions=SectionRules.RenderRegions(_job!);if(RestDisplay==LoopRestMode.Original)_scene.DrawSource(cached);else if(RestDisplay!=LoopRestMode.Transparent){if(ShowEffects&&OutputOpacity<1){using var fade=new SKPaint{Color=SKColors.White.WithAlpha((byte)Math.Round(Math.Clamp(OutputOpacity,0,1)*255))};cached.SaveLayer(fade);_scene.Draw(cached,renderRegions,Time,true);cached.Restore();}else _scene.Draw(cached,renderRegions,Time,ShowEffects);}}
             _cachedImage=SKImage.FromBitmap(_cachedFrame);_frameKey=key;
         }

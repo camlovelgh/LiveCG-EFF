@@ -35,16 +35,23 @@ public partial class MainWindow
         void Number(Panel host,string key,string title,double min,double max,string unit,Action<EffectRegion,double> set,bool compact=false)
         {
             Panel target=host;
-            target.Children.Add(new TextBlock{Text=compact?"폭":title,FontSize=compact?10:12,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(3,3,3,0)});var input=new TextBox();target.Children.Add(input);EditorState? before=null;
-            var mouse=MouseValueControl.Attach(input,min,max,unit,v=>Change(r=>set(r,v)),()=>{before=CaptureState();BeginGesture();},commit=>{EndGesture(commit);if(!commit&&before is not null)RestoreEdit(before);before=null;});
-            if(compact){mouse.Orientation=Orientation.Horizontal;mouse.Width=140;mouse.Height=30;mouse.VerticalAlignment=VerticalAlignment.Center;mouse.Slider.Width=75;foreach(FrameworkElement part in mouse.Children)part.VerticalAlignment=VerticalAlignment.Center;if(input.Parent is Expander exact&&exact.Parent is Panel parent){parent.Children.Remove(exact);exact.Header="경계 폭 정밀 입력";SoftDetailsPanel.Children.Add(exact);}}
-            input.LostKeyboardFocus+=(_,_)=>{if(double.TryParse(input.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out var n)&&double.IsFinite(n))mouse.EditValue(Math.Clamp(n,min,max));};_softValues[key]=mouse;_softInputs[key]=input;
+            target.Children.Add(new TextBlock{Text=compact?"폭":title,FontSize=compact?10:12,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(3,3,3,0)});var input=new TextBox();target.Children.Add(input);
+            var mouse=MouseValueControl.Attach(input,min,max,unit,v=>Change(r=>set(r,Math.Clamp(v,min,max))),BeginGesture,EndGesture,compact);
+            if(compact){mouse.Width=140;mouse.Height=30;mouse.VerticalAlignment=VerticalAlignment.Center;mouse.Slider.Width=75;foreach(FrameworkElement part in mouse.Children)part.VerticalAlignment=VerticalAlignment.Center;if(input.Parent is Panel parent){parent.Children.Remove(input);SoftDetailsPanel.Children.Add(new TextBlock{Text="경계 폭 직접 입력 (px)",FontSize=11,Margin=new Thickness(3,6,3,2)});SoftDetailsPanel.Children.Add(input);}}
+            input.LostKeyboardFocus+=(_,_)=>
+            {
+                if(!double.TryParse(input.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out var n)||!double.IsFinite(n))return;
+                var value=Math.Clamp(n,min,max);
+                Change(r=>set(r,value));mouse.SetSilently(value);
+            };
+            _softValues[key]=mouse;_softInputs[key]=input;
         }
         Number(row,"Width","경계 폭",0,256,"px",(r,v)=>r.Softness=r.Softness with{Width=v},true);row.Children.Add(_softDirection);
         var details=new Button{Content="세부 설정",VerticalAlignment=VerticalAlignment.Center};details.Click+=(_,_)=>AreaDetailsPopup.IsOpen=!AreaDetailsPopup.IsOpen;row.Children.Add(details);
         Panel content=row;Choices(_contentMode,["영역 전체","배경 고정·내용만"]);content.Children.Add(_contentMode);content.Children.Add(_separationTarget);content.Children.Add(ColorSwatch);
         void Button(string text,RoutedEventHandler action){var b=new Button{Content=text,Padding=new Thickness(7,4,7,4),VerticalAlignment=VerticalAlignment.Center};b.Click+=action;content.Children.Add(b);}
-        Button("배경 스포이드",PickBackgroundColor);Button("배경 색상표",ChooseBackgroundColor);Choices(_separationTarget,["일반 오브젝트","글자 · 획 보존"]);Button("정밀 분리·보정",FitObject);row.Children.Remove(details);row.Children.Add(details);
+        Button("정밀 분리·보정",FitObject);Button("배경 스포이드",PickBackgroundColor);Button("배경 색상표",ChooseBackgroundColor);Choices(_separationTarget,["일반 오브젝트","글자 · 획 보존"]);row.Children.Remove(details);row.Children.Add(details);
+        var pinPopup=new CheckBox{Content="세부 설정 창 고정",Margin=new Thickness(3,4,3,4)};pinPopup.Checked+=(_,_)=>AreaDetailsPopup.StaysOpen=true;pinPopup.Unchecked+=(_,_)=>AreaDetailsPopup.StaysOpen=false;SoftDetailsPanel.Children.Insert(0,pinPopup);
         _separationTarget.SelectionChanged+=(_,_)=>{Change(r=>{r.SeparationTarget=(SeparationTarget)Math.Max(0,_separationTarget.SelectedIndex);if(r.SeparationTarget==SeparationTarget.Text){r.ContentOnly=true;r.CutoutEnabled=true;r.Softness=r.Softness with{Enabled=false};}});if(!_loading&&!_softSync){LoadSoftnessFields();if(_region?.Cutout is not null)Notify("분리 대상 변경 · 수동 보정은 유지합니다. 정밀 분리에서 다시 계산하면 새 방식이 적용됩니다.");}};
         _contentMode.SelectionChanged+=(_,_)=>{Change(r=>{var on=_contentMode.SelectedIndex==1;r.ContentOnly=on;r.CutoutEnabled=on;});if(!_loading&&!_softSync)LoadSoftnessFields();};
         Number(SoftDetailsPanel,"Strength","영역 경계 부드러움 강도",10,300,"%",(r,v)=>r.Softness=r.Softness with{Strength=v/100});

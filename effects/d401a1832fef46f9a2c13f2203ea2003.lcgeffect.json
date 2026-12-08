@@ -1,0 +1,32 @@
+{
+  "SchemaVersion": 1,
+  "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2003",
+  "Name": "세로 라방 · 상단 공지 네온 체이서",
+  "Category": "세로방송 라이브커머스",
+  "Description": "사이드 리본처럼 탄성 있게 등장한 뒤 네온 빛줄기가 테두리를 따라 주행합니다.",
+  "Favorite": false,
+  "IsNew": true,
+  "ThumbnailPng": "",
+  "Clips": [
+    {
+      "Section": "Intro",
+      "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2301",
+      "Start": 0,
+      "Duration": 0.6,
+      "Options": { "Kind": "SideTabSlide", "Strength": "Medium", "Speed": 1 },
+      "Enabled": true,
+      "Loop": false,
+      "LoopPeriod": 1
+    },
+    {
+      "Section": "Loop",
+      "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2302",
+      "Start": 0.6,
+      "Duration": 2.0,
+      "Options": { "Kind": "NeonBorderChase", "Strength": "Medium", "Speed": 1 },
+      "Enabled": true,
+      "Loop": true,
+      "LoopPeriod": 2.0
+    }
+  ]
+}

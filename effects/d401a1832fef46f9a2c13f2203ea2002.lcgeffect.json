@@ -1,0 +1,32 @@
+{
+  "SchemaVersion": 1,
+  "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2002",
+  "Name": "세로 라방 · 마감임박 심장박동",
+  "Category": "세로방송 라이브커머스",
+  "Description": "줌인 등장 후 심장박동 리듬으로 두근거리며 긴박감을 강조합니다.",
+  "Favorite": false,
+  "IsNew": true,
+  "ThumbnailPng": "",
+  "Clips": [
+    {
+      "Section": "Intro",
+      "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2201",
+      "Start": 0,
+      "Duration": 0.45,
+      "Options": { "Kind": "ZoomIn", "Strength": "Medium", "Speed": 1.2 },
+      "Enabled": true,
+      "Loop": false,
+      "LoopPeriod": 1
+    },
+    {
+      "Section": "Loop",
+      "Id": "d401a183-2fef-46f9-a2c1-3f2203ea2202",
+      "Start": 0.45,
+      "Duration": 1.6,
+      "Options": { "Kind": "HeartbeatPulse", "Strength": "Medium", "Speed": 1 },
+      "Enabled": true,
+      "Loop": true,
+      "LoopPeriod": 0.8
+    }
+  ]
+}

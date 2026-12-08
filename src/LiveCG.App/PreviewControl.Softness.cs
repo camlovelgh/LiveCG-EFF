@@ -22,14 +22,19 @@ public sealed partial class PreviewControl
         {
             _insideGuide?.Dispose();_outsideGuide?.Dispose();_insideGuide=new();_outsideGuide=new();_guideKey=key;
             var factor=previewFactor;var width=Math.Max(1,(int)Math.Round(_source.Width*factor));var height=Math.Max(1,(int)Math.Round(_source.Height*factor));var softness=r.Softness;var clean=r with{Cutout=null,Softness=softness with{Width=softness.Width*factor,Top=softness.Top*factor,Right=softness.Right*factor,Bottom=softness.Bottom*factor,Left=softness.Left*factor}};var rect=RegionRaster.Rect(clean,width,height);using var mask=RegionRaster.Shape(clean,rect,width,height);
-            void Edge(SKPath path,int threshold,int x,int y)
+            unsafe
             {
-                bool On(int px,int py)=>px>=0&&py>=0&&px<mask.Width&&py<mask.Height&&mask.GetPixel(px,py).Alpha>=threshold;
-                if(!On(x,y))return;var px=x+rect.Left;var py=y+rect.Top;
-                void Line(float a,float b,float c,float d){path.MoveTo((float)(a/factor),(float)(b/factor));path.LineTo((float)(c/factor),(float)(d/factor));}
-                if(!On(x-1,y))Line(px,py,px,py+1);if(!On(x+1,y))Line(px+1,py,px+1,py+1);if(!On(x,y-1))Line(px,py,px+1,py);if(!On(x,y+1))Line(px,py+1,px+1,py+1);
+                var ptr=(byte*)mask.GetPixels().ToPointer();
+                var rowBytes=mask.RowBytes;var mw=mask.Width;var mh=mask.Height;var invFactor=1f/(float)factor;
+                bool On(int px,int py,int threshold)=>px>=0&&py>=0&&px<mw&&py<mh&&ptr[py*rowBytes+px*4+3]>=threshold;
+                void Emit(SKPath path,int threshold,int x,int y)
+                {
+                    if(!On(x,y,threshold))return;var px=x+rect.Left;var py=y+rect.Top;
+                    void Line(float a,float b,float c,float d){path.MoveTo(a*invFactor,b*invFactor);path.LineTo(c*invFactor,d*invFactor);}
+                    if(!On(x-1,y,threshold))Line(px,py,px,py+1);if(!On(x+1,y,threshold))Line(px+1,py,px+1,py+1);if(!On(x,y-1,threshold))Line(px,py,px+1,py);if(!On(x,y+1,threshold))Line(px,py+1,px+1,py+1);
+                }
+                for(var y=0;y<mh;y++)for(var x=0;x<mw;x++){Emit(_insideGuide,254,x,y);Emit(_outsideGuide,1,x,y);}
             }
-            for(var y=0;y<mask.Height;y++)for(var x=0;x<mask.Width;x++){Edge(_insideGuide,254,x,y);Edge(_outsideGuide,1,x,y);}
         }
         canvas.Save();canvas.Translate(Viewport.ImageRect.Left,Viewport.ImageRect.Top);canvas.Scale((float)Viewport.Scale);
         using var p=new SKPaint{Style=SKPaintStyle.Stroke,Color=SKColors.Orange,StrokeWidth=(float)(1.2/Viewport.Scale),IsAntialias=true};

@@ -90,7 +90,15 @@ public partial class MainWindow
             _selectedMask.Name=m.Name;_selectedMask.Operation=m.Operation;_selectedMask.Enabled=m.Enabled;_selectedMask.Invert=m.Invert;_selectedMask.StartAtInPoint=m.StartAtInPoint;_selectedMask.Start=m.Start;_selectedMask.Duration=m.Duration;_selectedMask.Opacity=m.Opacity;_selectedMask.Feather=m.Feather;_selectedMask.Expand=m.Expand;_selectedMask.EndMode=m.EndMode;return true;
         }catch(Exception ex){if(report)Notify(ex.Message);return false;}
     }
-    private void MaskPropertiesChanged(object sender,RoutedEventArgs e){if(!_loading&&!_busy&&CommitMask(true)){MarkEdited();UpdateMaskEndHint();var selected=_selectedMask;var prior=_loading;_loading=true;MaskList.Items.Refresh();MaskList.SelectedItem=selected;_loading=prior;RefreshTimeline();}}
+    private void MaskPropertiesChanged(object sender,RoutedEventArgs e)
+    {
+        if(!_loading&&!_busy&&CommitMask(true))
+        {
+            MarkEdited();UpdateMaskEndHint();
+            if(!_gestureActive){var selected=_selectedMask;var prior=_loading;_loading=true;MaskList.Items.Refresh();MaskList.SelectedItem=selected;_loading=prior;}
+            RefreshTimeline();
+        }
+    }
     private void UpdateMaskEndHint(){var m=_selectedMask;MaskEndHint.Text=m is null?"마스크 막대의 양끝을 드래그해 구간을 정합니다.":m.EndMode switch{MaskEndMode.Release=>"막대가 끝나면 이 마스크를 적용하지 않습니다. 부모 원본/다른 마스크는 유지합니다.",MaskEndMode.Hold=>"막대가 끝나도 마지막 모양으로 계속 가립니다/보입니다.",_=>m.Operation==MaskOperation.Subtract?"끝난 뒤 빼기 마스크가 비어 가림을 해제합니다.":"끝난 뒤 보일 범위가 비어 소유 영역/부분 효과를 가립니다."};}
     private void MaskComboChanged(object sender,SelectionChangedEventArgs e){if(!_loading)QueueEdit(()=>MaskPropertiesChanged(sender,e));}
     private void EditMaskAnimation(object sender,RoutedEventArgs e)
