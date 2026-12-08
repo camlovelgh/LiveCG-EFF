@@ -628,13 +628,22 @@
             const end = step.target ? focusPixels(step.target) : { x:area.x-area.width*(presetScale-1)/2,
                 y:area.y-area.height*(presetScale-1)/2,width:area.width*presetScale,height:area.height*presetScale };
             const current = interpolateFocus(area,end,weight), scale = current.width/area.width;
+            const opacity = step.entrance === "FadeZoom" ? weight * weight : weight;
             const swap = graphicBlend(step,i,now);
             // Combine the two premultiplied contributions before drawing over the blurred scene.
             const mix = swap > 0 && swap < 1 ? blank("blur-focus-mix", canvas.width, canvas.height) : null;
             const target = mix ? mix.getContext("2d") : ctx;
+            function transformMotion() {
+                if(step.entrance === "SlideZoom") target.translate(0, (step.slideAmount ?? .65) * (1-weight) * area.height);
+                if(step.entrance === "RotateZoom") {
+                    const cx=current.x+current.width/2, cy=current.y+current.height/2;
+                    target.translate(cx,cy); target.rotate((step.rotationDegrees ?? -24)*(1-weight)*Math.PI/180); target.translate(-cx,-cy);
+                }
+            }
             if (swap < 1) {
                 target.save();
-                target.globalAlpha = weight * (1 - swap);
+                transformMotion();
+                target.globalAlpha = opacity * (1 - swap);
                 target.translate(current.x,current.y); target.scale(scale,scale); target.translate(-area.x,-area.y);
                 const outline=shape(step.region,area);
                 const visible=step.clip?interpolateFocus(area,focusPixels(step.clip),weight):null;
@@ -646,7 +655,7 @@
                 target.clip(outline, "evenodd");
                 target.drawImage(snapshot, 0, 0);
                 target.restore();
-                if (step.stroke) {
+                if (step.stroke && step.stroke.highlight !== false) {
                     target.strokeStyle=step.stroke.color;target.lineWidth=step.stroke.width/scale;
                     if(trim&&step.region.shape==="Rectangle")target.strokeRect(trim.x,trim.y,trim.width,trim.height);
                     else{if(trim)clipTrim(target.lineWidth/2);target.stroke(outline);}
@@ -659,12 +668,13 @@
                 const visible=graphic.clip?focusPixels(interpolateFocus(graphic.startClip??graphic.startBounds??graphic.bounds,graphic.clip,weight)):b;
                 target.save();
                 if (mix) target.globalCompositeOperation = "lighter";
-                target.globalAlpha = weight * swap;
+                transformMotion();
+                target.globalAlpha = opacity * swap;
                 target.save();
                 if(graphic.clip){target.beginPath();target.rect(visible.x,visible.y,visible.width,visible.height);target.clip();}
                 target.drawImage(image(graphic.image),b.x,b.y,b.width,b.height);
                 target.restore();
-                if(step.stroke){target.strokeStyle=step.stroke.color;target.lineWidth=step.stroke.width;target.strokeRect(visible.x,visible.y,visible.width,visible.height);}
+                if(step.stroke && step.stroke.graphic !== false){target.strokeStyle=step.stroke.color;target.lineWidth=step.stroke.width;target.strokeRect(visible.x,visible.y,visible.width,visible.height);}
                 target.restore();
             }
             if (mix) ctx.drawImage(mix, 0, 0);

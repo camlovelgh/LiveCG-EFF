@@ -476,8 +476,17 @@ public sealed partial class EffectScene : IDisposable
             var foreground=raw.Copy();Multiply(foreground,shape);var backingCustom=foreground.Copy();
             var detectionBackground=DigitCells.DetectionBackground(foreground,background);var digitsCustom=DigitCells.Find(foreground,detectionBackground,region.DigitDividers);
             using(var c=new SKCanvas(backingCustom))using(var paint=new SKPaint{Color=region.ContentOnly?SKColors.Transparent:background,BlendMode=SKBlendMode.Src})foreach(var digit in digitsCustom)c.DrawRect(digit,paint);
-            using var eraseCustom=RegionRaster.Shape(region,rect,Width,Height,false);
-            var custom=new Layer(foreground,backingCustom,rect,region.Background,region.BackgroundColor,background,DigitCells.InkColor(foreground,detectionBackground),digitsCustom,region,higher,eraseCustom.Copy())
+            var eraseCustom=region.ContentOnly&&RegionRaster.ActiveCutout(region) is null
+                ? AlphaMask(foreground).Morph(1,true).Bitmap()
+                : RegionRaster.Shape(region,rect,Width,Height,false);
+            SKBitmap? plate=null;
+            if(region.ContentOnly&&region.Background!=BackgroundMode.Transparent)
+            {
+                using var original=new SKBitmap();
+                if(_source.ExtractSubset(original,rect))
+                    plate=BackgroundRepair.Reconstruct(original,AlphaMask(eraseCustom),background,region.BackgroundRepair);
+            }
+            var custom=new Layer(foreground,backingCustom,rect,region.Background,region.BackgroundColor,background,DigitCells.InkColor(foreground,detectionBackground),digitsCustom,region,higher,eraseCustom,plate)
             {RawImage=SKImage.FromBitmap(raw),ShapeImage=SKImage.FromBitmap(shape)};
             _layers.Add(region.Id,custom);return custom;
         }
@@ -528,8 +537,16 @@ public sealed partial class EffectScene : IDisposable
         _layers.Add(region.Id, layer); return layer;
     }
 
-    private static bool SameGeometry(EffectRegion a,EffectRegion b)=>a.Id==b.Id&&a.OverlayOnly==b.OverlayOnly&&a.Bounds==b.Bounds&&a.Shape==b.Shape&&a.Softness==b.Softness&&a.ContentOnly==b.ContentOnly&&a.ContentTolerance==b.ContentTolerance&&a.SeparationTarget==b.SeparationTarget&&a.TextInkColor==b.TextInkColor&&a.TextSettings.RangeMode==b.TextSettings.RangeMode&&a.TextSettings.ColorTolerance==b.TextSettings.ColorTolerance&&a.TextSettings.InkTolerance==b.TextSettings.InkTolerance&&a.TextSettings.BackgroundColors.SequenceEqual(b.TextSettings.BackgroundColors)&&a.DigitDividers.SequenceEqual(b.DigitDividers)&&a.Background==b.Background&&a.BackgroundColor==b.BackgroundColor&&a.CutoutEnabled==b.CutoutEnabled&&a.Points.SequenceEqual(b.Points)&&a.Cutout?.MaskPng==b.Cutout?.MaskPng&&a.Cutout?.ForegroundPng==b.Cutout?.ForegroundPng&&a.Cutout?.ErasePng==b.Cutout?.ErasePng;
-    private static EffectRegion Geometry(EffectRegion r)=>new(){Id=r.Id,OverlayOnly=r.OverlayOnly,Bounds=r.Bounds,Shape=r.Shape,Softness=r.Softness with{},ContentOnly=r.ContentOnly,ContentTolerance=r.ContentTolerance,SeparationTarget=r.SeparationTarget,TextInkColor=r.TextInkColor,TextSettings=r.TextSettings.Copy(),DigitDividers=[..r.DigitDividers],CutoutEnabled=r.CutoutEnabled,Points=r.Points.Select(p=>p with{}).ToList(),Background=r.Background,BackgroundColor=r.BackgroundColor,Cutout=r.Cutout is null?null:r.Cutout with{}};
+    private static bool SameGeometry(EffectRegion a,EffectRegion b)=>a.Id==b.Id&&a.OverlayOnly==b.OverlayOnly&&a.Bounds==b.Bounds&&a.Shape==b.Shape&&a.Softness==b.Softness&&a.ContentOnly==b.ContentOnly&&a.ContentTolerance==b.ContentTolerance&&a.SeparationTarget==b.SeparationTarget&&a.TextInkColor==b.TextInkColor&&a.TextSettings.RangeMode==b.TextSettings.RangeMode&&a.TextSettings.ColorTolerance==b.TextSettings.ColorTolerance&&a.TextSettings.InkTolerance==b.TextSettings.InkTolerance&&a.TextSettings.BackgroundColors.SequenceEqual(b.TextSettings.BackgroundColors)&&a.DigitDividers.SequenceEqual(b.DigitDividers)&&a.Background==b.Background&&a.BackgroundColor==b.BackgroundColor&&a.BackgroundRepair==b.BackgroundRepair&&a.CutoutEnabled==b.CutoutEnabled&&a.Points.SequenceEqual(b.Points)&&a.Cutout?.MaskPng==b.Cutout?.MaskPng&&a.Cutout?.ForegroundPng==b.Cutout?.ForegroundPng&&a.Cutout?.ErasePng==b.Cutout?.ErasePng;
+    private static EffectRegion Geometry(EffectRegion r)=>new(){Id=r.Id,OverlayOnly=r.OverlayOnly,Bounds=r.Bounds,Shape=r.Shape,Softness=r.Softness with{},ContentOnly=r.ContentOnly,ContentTolerance=r.ContentTolerance,SeparationTarget=r.SeparationTarget,TextInkColor=r.TextInkColor,TextSettings=r.TextSettings.Copy(),DigitDividers=[..r.DigitDividers],CutoutEnabled=r.CutoutEnabled,Points=r.Points.Select(p=>p with{}).ToList(),Background=r.Background,BackgroundColor=r.BackgroundColor,BackgroundRepair=r.BackgroundRepair,Cutout=r.Cutout is null?null:r.Cutout with{}};
+    private static MaskBuffer AlphaMask(SKBitmap bitmap)
+    {
+        var pixels=new byte[bitmap.Width*bitmap.Height];
+        for(var y=0;y<bitmap.Height;y++)
+            for(var x=0;x<bitmap.Width;x++)pixels[y*bitmap.Width+x]=bitmap.GetPixel(x,y).Alpha;
+        return new(bitmap.Width,bitmap.Height,pixels);
+    }
+
     private static SKBitmap Coverage(EffectRegion region,SKRectI rect)
     {
         var bitmap=new SKBitmap(rect.Width,rect.Height);bitmap.Erase(SKColors.Transparent);
@@ -571,17 +588,19 @@ public sealed partial class EffectScene : IDisposable
     private sealed class Layer : IDisposable
     {
         private readonly SKBitmap bitmap,backing;
+        private readonly SKBitmap? backgroundPlate;
         public EffectRegion Geometry { get; }
         public List<EffectRegion> Higher { get; }
-        public Layer(SKBitmap bitmap,SKBitmap backing,SKRect bounds,BackgroundMode mode,string color,SKColor background,SKColor ink,List<SKRect> digits,EffectRegion region,IReadOnlyList<EffectRegion> higher,SKBitmap coverage)
+        public Layer(SKBitmap bitmap,SKBitmap backing,SKRect bounds,BackgroundMode mode,string color,SKColor background,SKColor ink,List<SKRect> digits,EffectRegion region,IReadOnlyList<EffectRegion> higher,SKBitmap coverage,SKBitmap? backgroundPlate=null)
         {
             this.bitmap=bitmap;this.backing=backing;Bitmap=bitmap;Image=SKImage.FromBitmap(bitmap);BackingImage=SKImage.FromBitmap(backing);Bounds=bounds;Mode=mode;Color=color;Background=background;Ink=ink;Shape=region.Shape;Digits=digits;RollSlots=DigitRollLayout.Create(digits,bitmap.Width,region.DigitDividers);MaskData=region.Cutout?.MaskPng;
+            this.backgroundPlate=backgroundPlate;
             Geometry=EffectScene.Geometry(region);Higher=higher.Select(EffectScene.Geometry).ToList();Path=RegionMask.Create(region.Shape,SKRect.Create(bitmap.Width,bitmap.Height),region.Points);
             using(coverage)using(var fillBitmap=new SKBitmap(coverage.Width,coverage.Height))
             {
                 MakeSupport(coverage);
                 fillBitmap.Erase(SKColors.Transparent);
-                for(var y=0;y<coverage.Height;y++)for(var x=0;x<coverage.Width;x++)fillBitmap.SetPixel(x,y,background.WithAlpha((byte)(background.Alpha*coverage.GetPixel(x,y).Alpha/255)));
+                FillBackground(fillBitmap,coverage);
                 EraseImage=SKImage.FromBitmap(coverage);FillImage=SKImage.FromBitmap(fillBitmap);
             }
         }
@@ -604,12 +623,20 @@ public sealed partial class EffectScene : IDisposable
                 foreach (var cell in Digits)
                     canvas.DrawImage(Image, cell, cell);
             MakeSupport(mask);
-            using var fill = mask.Copy();
-            using (var canvas = new SKCanvas(fill))
-            using (var paint = new SKPaint { Color = Background, BlendMode = SKBlendMode.SrcIn })
-                canvas.DrawRect(SKRect.Create(fill.Width, fill.Height), paint);
+            using var fill=new SKBitmap(mask.Width,mask.Height);
+            FillBackground(fill,mask);
             DigitErase = SKImage.FromBitmap(mask);
             DigitFill = SKImage.FromBitmap(fill);
+        }
+        private void FillBackground(SKBitmap fill,SKBitmap coverage)
+        {
+            for(var y=0;y<coverage.Height;y++)
+            for(var x=0;x<coverage.Width;x++)
+            {
+                var alpha=coverage.GetPixel(x,y).Alpha;
+                var color=alpha==0?SKColors.Transparent:backgroundPlate?.GetPixel(x,y)??Background;
+                fill.SetPixel(x,y,color.WithAlpha((byte)(color.Alpha*alpha/255)));
+            }
         }
         public string? MaskData { get; }
         public SKRect Bounds { get; }
@@ -621,7 +648,7 @@ public sealed partial class EffectScene : IDisposable
         public SKPath Path { get; }
         public List<SKRect> Digits { get; }
         public List<DigitRollSlot> RollSlots { get; }
-        public void Dispose() { RawImage?.Dispose();ShapeImage?.Dispose();NumericShapeImage?.Dispose();EraseImage?.Dispose();FillImage?.Dispose();DigitErase?.Dispose();DigitFill?.Dispose();Path.Dispose();Image.Dispose();BackingImage.Dispose();bitmap.Dispose();backing.Dispose(); }
+        public void Dispose() { RawImage?.Dispose();ShapeImage?.Dispose();NumericShapeImage?.Dispose();EraseImage?.Dispose();FillImage?.Dispose();DigitErase?.Dispose();DigitFill?.Dispose();backgroundPlate?.Dispose();Path.Dispose();Image.Dispose();BackingImage.Dispose();bitmap.Dispose();backing.Dispose(); }
     }
 }
 

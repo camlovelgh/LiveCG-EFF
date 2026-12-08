@@ -4,7 +4,7 @@ namespace LiveCG.Core;
 /// <summary>One background and extraction policy for quick separation and the precision editor.</summary>
 public static class RegionSeparation
 {
-    public static ExtractionOptions Options(EffectRegion r,SKColor background)=>new(){Mode=ExtractionMode.BackgroundColor,Background=background,Tolerance=r.ContentTolerance,Feather=0,PreserveInterior=true};
+    public static ExtractionOptions Options(EffectRegion r,SKColor background)=>new(){Mode=ExtractionMode.BackgroundColor,Background=background,Tolerance=r.TextSettings.RangeMode?r.TextSettings.ColorTolerance:r.ContentTolerance,Feather=0,PreserveInterior=true,RangeMode=r.TextSettings.RangeMode,BackgroundColors=r.TextSettings.BackgroundColors};
     public static SKColor Background(SKBitmap source,EffectRegion r)=>r.Background switch
     {BackgroundMode.Solid=>SKColor.Parse(r.BackgroundColor),BackgroundMode.Transparent=>SKColors.Transparent,_=>Guess(source,RegionRaster.Rect(r,source.Width,source.Height))};
     private static SKColor Guess(SKBitmap source,SKRectI rect)

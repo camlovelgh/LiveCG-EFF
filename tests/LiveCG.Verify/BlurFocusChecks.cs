@@ -71,7 +71,8 @@ internal static class BlurFocusChecks
         enhanced.SourcePath=Path.Combine(enhancedFolder,"강조 교체.png");
         File.Copy(source,enhanced.SourcePath);
         enhanced.BlurFocus=restored.BlurFocus! with { Seconds=1.4,Steps=[forwardSlots[2] with {FitPercent=100,Stroke=new(4,"#FFFF00"),Crop=new(.2,0,0,0)},
-            forwardSlots[0] with{Graphic=Graphic(SKColors.Cyan)},forwardSlots[1] with{Graphic=Graphic(SKColors.Magenta) with{FollowFocus=true,Crop=null}}] };
+            forwardSlots[0] with{Graphic=Graphic(SKColors.Cyan),Stroke=new(3,"#FFFF00"){Graphic=false},Entrance=BlurFocusEntrance.RotateZoom,RotationDegrees=-26},
+            forwardSlots[1] with{Graphic=Graphic(SKColors.Magenta) with{FollowFocus=true,Crop=null},Stroke=new(4,"#00FF00"){Highlight=false},Entrance=BlurFocusEntrance.SlideZoom}] };
         if(enhanced.BlurFocus.Steps.Select(step=>step.DirectSlot).SequenceEqual(new int?[]{3,1,2})==false)
             throw new InvalidDataException("Direct slots changed after sorting.");
         var enhancedProject=Path.Combine(enhancedFolder,"교체.livecg.json");

@@ -17,11 +17,13 @@ const mixedEntrance=process.argv.includes("--mixed-entrance");
 const digitPreview=mixedEntrance||process.argv.includes("--digit-preview");
 const focusTimeline=process.argv.includes("--focus-timeline");
 const advancedFocus=process.argv.includes('--focus-advanced');
+const gradientMode=process.argv.includes('--gradient-repair');
+const gradientFixture=gradientMode?JSON.parse(await fs.readFile(path.join(root,'artifacts/v010-core/gradient-repair-test.json'),'utf8')):null;
 const nutriAlpha=process.argv.includes("--nutri-alpha");
 const blurFocus=advancedFocus||nutriAlpha||focusTimeline||process.argv.includes("--blur-focus");
 const nutriFixture=process.env.LIVECG_NUTRI_FIXTURE??'artifacts/nutri-alpha';
 const collection='LiveCGFocus'+Date.now();
-if(blurFocus){
+if(blurFocus||gradientMode){
     const scenes=path.join(config,'basic/scenes');
     await fs.mkdir(scenes,{recursive:true});
     const settings={};
@@ -45,14 +47,18 @@ if(linkedMode){
 }
 const focusEntry=nutriAlpha?path.join(root,nutriFixture,'scoped/index.html'):blurFocus?JSON.parse(await fs.readFile(path.join(root,'artifacts/v010-core/blur-focus-test.json'),'utf8'))[advancedFocus?'enhancedEntry':focusTimeline?'timelineEntry':'entry']:null;
 const effectsFixture=path.join(root,'artifacts/v160-effects');
-const folder=newEffects?path.join(effectsFixture,'browser'):blurFocus?path.dirname(focusEntry):digitPreview?path.join(root,'artifacts/digit-preview-test.obs'):updateMode?path.dirname(updateFixture.entry):path.join(root,'artifacts/v010-core/한글 로컬 & 패키지.obs');
+const folder=gradientMode?path.dirname(gradientFixture.entry):newEffects?path.join(effectsFixture,'browser'):blurFocus?path.dirname(focusEntry):digitPreview?path.join(root,'artifacts/digit-preview-test.obs'):updateMode?path.dirname(updateFixture.entry):path.join(root,'artifacts/v010-core/한글 로컬 & 패키지.obs');
 if(digitPreview){
     await fs.cp(path.join(root,'artifacts/v010-core/redraw-price.obs'),folder,{recursive:true});
     await fs.copyFile(path.join(root,'src/LiveCG.Core/Browser/player.js'),path.join(folder,'player.js'));
     await fs.appendFile(path.join(folder,'data.js'),'\nLIVECG_DATA.plan.endFrame=42;\n'+(mixedEntrance?'LIVECG_DATA.regions[1].clips[0].options.kind="ZoomIn";':''));
 }
-const html=await fs.readFile(blurFocus?focusEntry:linkedMode?updateFixture.entry:path.join(folder,updateMode?'entry.html':'index.html'),'utf8');
-const priceProbe=nutriAlpha?`function originalPrice(){
+const html=await fs.readFile(gradientMode?gradientFixture.entry:blurFocus?focusEntry:linkedMode?updateFixture.entry:path.join(folder,updateMode?'entry.html':'index.html'),'utf8');
+const priceProbe=gradientMode?`function originalPrice(){
+const live=Array.from(document.querySelectorAll("iframe")).find(f=>f.style.visibility==="visible")?.contentWindow;
+const context=live?.document.getElementById("livecg")?.getContext("2d");
+return context?${JSON.stringify(gradientFixture.backgroundSamples)}.map(p=>[...context.getImageData(p.x,p.y,1,1).data]):null;
+}`:nutriAlpha?`function originalPrice(){
 const c=document.querySelector("#livecg").getContext("2d");
 const edge=[...c.getImageData(0,1099,1080,1).data];
 const lower=c.getImageData(0,1100,1080,820).data;
@@ -77,7 +83,8 @@ if(${mixedEntrance}){
 return pixels.every((value,index)=>value===live[index]);}`:'function originalPrice(){return null;}';
 const probeScript=`<script>${priceProbe}
 setInterval(()=>{if(window.LiveCG)console.error("[OBS-PROBE] "+JSON.stringify({...LiveCG.status(),probe:"transition",source:location.pathname.split("/").at(-1),page:location.href,originalPrice:originalPrice()}))},100);
-window.addEventListener("ProbeSeek",e=>LiveCG.renderAt(e.detail.time));</script></body>`;
+window.addEventListener("ProbeSeek",e=>LiveCG.renderAt(e.detail.time));
+${gradientMode?'const seekTimer=setInterval(()=>{if(window.LiveCG?.status().loaded){const live=Array.from(document.querySelectorAll("iframe")).find(f=>f.style.visibility==="visible")?.contentWindow?.LiveCG;if(live?.status().loaded)live.renderAt(0)}},120);':''}</script></body>`;
 const probe=html.replace('</body>',probeScript);if(linkedMode)await fs.writeFile(updateFixture.entry,probe);else if(!newEffects)await fs.writeFile(path.join(folder,'obs-probe.html'),probe);
 const child=spawn(path.join(portable,'bin/64bit/obs64.exe'),['--portable','--multi','--disable-updater','--disable-missing-files-check','--disable-shutdown-check','--minimize-to-tray'],{cwd:path.join(portable,'bin/64bit'),windowsHide:true,stdio:'ignore'});
 let ws,seq=0;const pending=new Map();let logFile;const renderCaptures=[];
@@ -91,6 +98,19 @@ async function connect(){
 }
 async function samples(){if(!logFile){const names=await fs.readdir(path.join(config,'logs'));logFile=path.join(config,'logs',names.filter(f=>f.endsWith('.txt')).sort().at(-1));}const text=await fs.readFile(logFile,'utf8');return [...text.matchAll(/\[OBS-PROBE\]\s*(\{[^\n]+\})/g)].map(m=>{try{return JSON.parse(m[1]);}catch{return null;}}).filter(Boolean);}
 async function waitProbe(predicate){for(let i=0;i<80;i++){const rows=await samples().catch(()=>[]);if(rows.some(predicate))return rows;await sleep(100);}return samples();}
+async function verifyGradientRepair(){
+    const opened=await request('GetCurrentProgramScene');
+    const sceneName=opened.sceneName??opened.currentProgramSceneName, inputName='Gradient repair '+Date.now();
+    await request('CreateInput',{sceneName,inputName,inputKind:'browser_source',inputSettings:{is_local_file:true,
+        local_file:path.join(folder,'obs-probe.html'),width:160,height:100,shutdown:false,restart_when_active:false},sceneItemEnabled:true});
+    const loaded=await waitProbe(s=>s.loaded&&s.phase==='프레임 확인'&&Array.isArray(s.originalPrice));
+    const ready=loaded.findLast(s=>s.loaded&&s.phase==='프레임 확인'&&Array.isArray(s.originalPrice));
+    check(!!ready,'the OBS browser source draws the first frame of the repaired background');
+    const mismatches=gradientFixture.backgroundSamples.filter(({r,g,b},i)=>
+        ![r,g,b,255].every((v,c)=>Math.abs(v-(ready?.originalPrice[i]?.[c]??0))<12));
+    if(mismatches.length)console.log(JSON.stringify({mismatches,actual:ready?.originalPrice}));
+    check(mismatches.length===0,'OBS browser canvas restores the sampled gradient colors without leaving old digit shapes');
+}
 async function verifyBroadcastUpdates(){
  const fixture=updateFixture;
  const collectionName="LiveCGUpdates-"+Date.now();
@@ -218,6 +238,13 @@ async function verifyBlurFocus(){
         const matched=await pixels();
         check(matched(80,50)[0]>225&&matched(80,50)[2]>225&&matched(80,50)[1]<30&&matched(102,50)[1]>30,
             'automatically matched replacement fills the highlight frame in OBS');
+        let graphicOutline=false;
+        for(let retry=0;retry<12&&!graphicOutline;retry++){
+            const frame=await pixels();
+            graphicOutline=[59,60,61,62,63].some(x=>frame(x,50)[1]>225&&frame(x,50)[0]<30&&frame(x,50)[2]<40);
+            if(!graphicOutline)await sleep(75);
+        }
+        check(graphicOutline,'replacement-only outline renders in OBS');
         await key('F9');await ready(s=>settled(-2,s));
         check(true,'previous after scene transition starts at the last entry and next returns to clean');
         await key('F9');await ready(s=>settled(0,s));
@@ -252,6 +279,8 @@ async function verifyBlurFocus(){
             check(false,description+' pixel was '+sample);
         }
         await checkGraphic([0,255,255],'cyan replacement renders over blur');
+        const withoutGraphicStroke=await pixels();
+        check(withoutGraphicStroke(136,75)[0]<225||withoutGraphicStroke(136,75)[1]<225,'highlight-only outline is absent from the replacement');
         await key('F9');await ready(s=>settled(2,s));
         check(true,'next immediately moves forward from the current entry during a reverse sequence');
         await key('F8');await ready(s=>settled(0,s));
@@ -423,8 +452,8 @@ async function verifyNewEffects(version){
     }
 }
 try{
-    await connect();let version;for(let i=0;i<150;i++){try{version=await request('GetVersion');break;}catch(error){if(!error.message.includes('207'))throw error;await sleep(100);}}if(!version)throw new Error('OBS frontend initialization did not finish');check((blurFocus||newEffects?/^(32|33)\./.test(version.obsVersion):version.obsVersion.startsWith('33.')),'isolated actual OBS '+version.obsVersion+' started with test-only profile');
-    if(newEffects){await verifyNewEffects(version.obsVersion);}else if(blurFocus){await verifyBlurFocus();}else if(updateMode){await verifyBroadcastUpdates();}else{
+    await connect();let version;for(let i=0;i<150;i++){try{version=await request('GetVersion');break;}catch(error){if(!error.message.includes('207'))throw error;await sleep(100);}}if(!version)throw new Error('OBS frontend initialization did not finish');check((blurFocus||newEffects||gradientMode?/^(32|33)\./.test(version.obsVersion):version.obsVersion.startsWith('33.')),'isolated actual OBS '+version.obsVersion+' started with test-only profile');
+    if(gradientMode){await verifyGradientRepair();}else if(newEffects){await verifyNewEffects(version.obsVersion);}else if(blurFocus){await verifyBlurFocus();}else if(updateMode){await verifyBroadcastUpdates();}else{
     await request('CreateSceneCollection',{sceneCollectionName:'LiveCGProbe-'+Date.now()});
     for(const sceneName of ['LiveCG Blank','LiveCG Browser'])await request('CreateScene',{sceneName});
     const mode=await request('GetStudioModeEnabled');if(!mode.studioModeEnabled)await request('SetStudioModeEnabled',{studioModeEnabled:true});await request('SetCurrentProgramScene',{sceneName:'LiveCG Blank'});
@@ -496,5 +525,5 @@ try{
     let restReady=false;for(let i=0;i<100;i++){if((await fs.readFile(logFile,'utf8')).includes('[V1-REST]')){restReady=true;break;}await sleep(100);}check(restReady,'actual OBS loads named-entry package and reaches the rest phase');await sleep(150);
     const restShot=await request('GetSourceScreenshot',{sourceName:'V1 Original Rest',imageFormat:'png',imageWidth:160,imageHeight:100}),restActual=path.join(restDir,'actual-obs-rest.png');await fs.writeFile(restActual,Buffer.from(restShot.imageData.split(',')[1],'base64'));renderCaptures.push({package:'Actual OBS v1 original rest',premultiplied:true,time:1.8,expected:path.join(restDir,'original.png'),actual:restActual});check(restShot.imageData.startsWith('data:image/png;base64,'),'actual OBS rest captured for exact source comparison');
 }}}catch(error){check(false,error.stack);}
-finally{if(ws)ws.close();await fs.writeFile(path.join(root,advancedFocus?'artifacts/focus-obs-'+port+'.json':newEffects?'artifacts/v160-obs-'+port+'.json':'artifacts/v010-obs-results.json'),JSON.stringify({passed:results.filter(r=>r.ok).length,total:results.length,log:logFile,results},null,2));if(!newEffects&&!advancedFocus)await fs.writeFile(path.join(root,'artifacts/v010-obs-render-captures.json'),JSON.stringify(renderCaptures,null,2));child.kill();}
+finally{if(ws)ws.close();await fs.writeFile(path.join(root,gradientMode?'artifacts/gradient-obs-'+port+'.json':advancedFocus?'artifacts/focus-obs-'+port+'.json':newEffects?'artifacts/v160-obs-'+port+'.json':'artifacts/v010-obs-results.json'),JSON.stringify({passed:results.filter(r=>r.ok).length,total:results.length,log:logFile,results},null,2));if(!newEffects&&!advancedFocus)await fs.writeFile(path.join(root,'artifacts/v010-obs-render-captures.json'),JSON.stringify(renderCaptures,null,2));child.kill();}
 console.log(`RESULT ${results.filter(r=>r.ok).length}/${results.length} passed`);process.exitCode=results.some(r=>!r.ok)?1:0;

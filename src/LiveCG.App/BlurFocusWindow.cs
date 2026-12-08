@@ -29,8 +29,13 @@ internal sealed class BlurFocusWindow : Window
     private readonly TextBlock _editHint = new(){TextWrapping=TextWrapping.Wrap};
     private readonly Slider _strokeSlider;
     private readonly TextBox _strokeInput;
-    private readonly CheckBox _strokeEnabled = new(){Content="강조 영역 테두리"};
+    private readonly CheckBox _strokeEnabled = new(){Content="강조 원본에 테두리"};
+    private readonly CheckBox _graphicStroke = new(){Content="교체 이미지에 테두리"};
     private readonly Button _strokeColor = new(){Content="테두리 색상"};
+    private readonly ComboBox _entrance = new(){ItemsSource=new[]{"확대","회전하며 확대","이동하며 확대","페이드하며 확대"}};
+    private readonly StackPanel _rotationOptions = new(),_slideOptions = new();
+    private readonly TextBox _rotationInput,_slideInput;
+    private NormalizedRect? _copiedPlacement;
     private readonly int _fps;
     private readonly int _width,_height;
     private readonly Slider _transition = new() {Minimum=0,Maximum=100,Value=100,TickFrequency=1,IsSnapToTickEnabled=true};
@@ -107,12 +112,15 @@ internal sealed class BlurFocusWindow : Window
             CallFocus(step.RegionId);e.Handled=true;
         };
         Content = layout;
-        panel.Children.Add(Label("강조 영역을 추가한 뒤 목록을 드래그해 재생 순서를 바꾸세요."));
+        panel.Children.Add(Label("목록을 끌어 순서를 바꾸고, 우클릭으로 강조의 최종 크기를 복사합니다."));
         var playBeforeFocus = new ComboBox { Name="FocusPlaybackMode", ItemsSource = new[] { "일반 타임라인 재생", "원본 대기" },
             SelectedIndex = settings?.PlayTimelineBeforeFocus == false ? 1 : 0 };
         panel.Children.Add(Label("강조 전 재생"));
         panel.Children.Add(playBeforeFocus);
         panel.Children.Add(Label("일반 재생에서는 강조를 마치면 반복 구간부터 재생합니다. 반복 구간이 없으면 마지막 장면을 표시합니다."));
+        var includeInWebm=new CheckBox{Content="WebM 끝에 강조 순서 추가",IsChecked=settings?.IncludeInWebm==true,
+            ToolTip="각 강조를 1초씩 유지하고 마지막에 원본으로 돌아옵니다."};
+        panel.Children.Add(includeInWebm);
         panel.Children.Add(Label("블러 영역"));
         panel.Children.Add(_wholeFrame);
         panel.Children.Add(_background);
@@ -141,6 +149,7 @@ internal sealed class BlurFocusWindow : Window
         });
         panel.Children.Add(_order);
         ConfigureOrderDrag();
+        ConfigurePlacementMenu();
         var order = Row(panel);
         Add(order, "위로", () => Move(-1));
         Add(order, "아래로", () => Move(1));
@@ -151,11 +160,21 @@ internal sealed class BlurFocusWindow : Window
             _steps.RemoveAt(i);
             Refresh(Math.Min(i, _steps.Count - 1));
         });
-        panel.Children.Add(_strokeEnabled);
+        panel.Children.Add(Label("등장 모션"));
+        panel.Children.Add(_entrance);panel.Children.Add(_rotationOptions);panel.Children.Add(_slideOptions);
+        var rotation=NumberRow(_rotationOptions,"처음 회전 각도 (°)",-180,180,-24,1,whole:true);
+        var slide=NumberRow(_slideOptions,"처음 세로 이동 (영역 높이 배율)",-2,2,.65,.05);
+        _rotationInput=rotation.Input;_slideInput=slide.Input;
+        _entrance.SelectionChanged+=(_,_)=>ChangeSelectedStep(step=>step with{Entrance=(BlurFocusEntrance)_entrance.SelectedIndex},sync:true);
+        _rotationInput.TextChanged+=(_,_)=>{if(rotation.Read(out var value))ChangeSelectedStep(step=>step with{RotationDegrees=value});};
+        _slideInput.TextChanged+=(_,_)=>{if(slide.Read(out var value))ChangeSelectedStep(step=>step with{SlideAmount=value});};
+        panel.Children.Add(_strokeEnabled);panel.Children.Add(_graphicStroke);
         var stroke=NumberRow(panel,"테두리 두께 (원본 px)",1,BlurFocusStroke.MaxWidth,3,1,whole:true);
         _strokeSlider=stroke.Slider;_strokeInput=stroke.Input;
-        _strokeEnabled.Checked+=(_,_)=>ChangeSelectedStep(step=>step with{Stroke=new(_strokeSlider.Value)},sync:true);
-        _strokeEnabled.Unchecked+=(_,_)=>ChangeSelectedStep(step=>step with{Stroke=null},sync:true);
+        _strokeEnabled.Checked+=(_,_)=>SetStrokeTarget(true,true);
+        _strokeEnabled.Unchecked+=(_,_)=>SetStrokeTarget(true,false);
+        _graphicStroke.Checked+=(_,_)=>SetStrokeTarget(false,true);
+        _graphicStroke.Unchecked+=(_,_)=>SetStrokeTarget(false,false);
         stroke.Input.TextChanged+=(_,_)=>{if(stroke.Read(out var value))ChangeSelectedStep(step=>step.Stroke is { } style?step with{Stroke=style with{Width=value}}:step);};
         panel.Children.Add(_strokeColor);
         _strokeColor.Click+=(_,_)=>
@@ -205,7 +224,9 @@ internal sealed class BlurFocusWindow : Window
             var bg = _background.SelectedItem as RegionChoice;
             if ((!wholeFrame && bg is null) ||
                 !blur.Read(out var amount) || !frames.Read(out var frameCount) ||
-                (_strokeEnabled.IsChecked==true&&!stroke.Read(out _)))
+                (SelectedStep?.Stroke is not null&&!stroke.Read(out _)) ||
+                (_entrance.SelectedIndex==(int)BlurFocusEntrance.RotateZoom&&!rotation.Read(out _)) ||
+                (_entrance.SelectedIndex==(int)BlurFocusEntrance.SlideZoom&&!slide.Read(out _)))
             {
                 _status.Text = "블러 영역과 숫자 입력 범위를 확인하세요.";
                 return;
@@ -217,7 +238,7 @@ internal sealed class BlurFocusWindow : Window
             }
             Result = new() { WholeFrame = wholeFrame, BackgroundId = wholeFrame ? Guid.Empty : bg!.Region.Id, BlurPixels = amount,
                 TransitionFrames = (int)frameCount, Seconds = Math.Clamp(frameCount / _fps,.1,5),
-                PlayTimelineBeforeFocus = playBeforeFocus.SelectedIndex == 0, Steps = [.. _steps] };
+                PlayTimelineBeforeFocus = playBeforeFocus.SelectedIndex == 0, IncludeInWebm=includeInWebm.IsChecked==true, Steps = [.. _steps] };
             DialogResult = true;
         });
         Add(actions, "효과 해제", () => { Result = null; DialogResult = true; });
@@ -342,10 +363,18 @@ internal sealed class BlurFocusWindow : Window
         var i = _order.SelectedIndex;
         var step=SelectedStep;
         _strokeEnabled.IsEnabled=i>=0;
-        _strokeEnabled.IsChecked=step?.Stroke is not null;
-        _strokeSlider.IsEnabled=_strokeInput.IsEnabled=_strokeColor.IsEnabled=_strokeEnabled.IsChecked==true;
+        _strokeEnabled.IsChecked=step?.Stroke is {Highlight:true};
+        _graphicStroke.IsEnabled=step?.Graphic is not null;
+        _graphicStroke.IsChecked=step?.Stroke is {Graphic:true}&&step.Graphic is not null;
+        _strokeSlider.IsEnabled=_strokeInput.IsEnabled=_strokeColor.IsEnabled=_strokeEnabled.IsChecked==true||_graphicStroke.IsChecked==true;
         _strokeInput.Text=(step?.Stroke?.Width??3).ToString("0.##",CultureInfo.CurrentCulture);
         _strokeColor.Content=step?.Stroke is { } color?$"테두리 색상 · {color.Color}":"테두리 색상";
+        _entrance.IsEnabled=step is not null;
+        _entrance.SelectedIndex=(int)(step?.Entrance??BlurFocusEntrance.Zoom);
+        _rotationOptions.Visibility=step?.Entrance==BlurFocusEntrance.RotateZoom?Visibility.Visible:Visibility.Collapsed;
+        _slideOptions.Visibility=step?.Entrance==BlurFocusEntrance.SlideZoom?Visibility.Visible:Visibility.Collapsed;
+        _rotationInput.Text=(step?.RotationDegrees??-24).ToString("0",CultureInfo.CurrentCulture);
+        _slideInput.Text=(step?.SlideAmount??.65).ToString("0.##",CultureInfo.CurrentCulture);
         _directSlot.IsEnabled=i>=0;
         if(i>=0)
         {
@@ -359,6 +388,52 @@ internal sealed class BlurFocusWindow : Window
         SyncGraphic(i>=0?_steps[i].Graphic:null);
         SyncEditButtons();
         _loading = false;
+    }
+
+    private void SetStrokeTarget(bool highlight,bool enabled)
+    {
+        ChangeSelectedStep(step=>
+        {
+            var style=step.Stroke??new(_strokeSlider.Value){Highlight=false,Graphic=false};
+            style=highlight?style with{Highlight=enabled}:style with{Graphic=enabled};
+            return step with{Stroke=style.Highlight||style.Graphic?style:null};
+        },sync:true);
+    }
+
+    private void ConfigurePlacementMenu()
+    {
+        var menu=new ContextMenu();
+        _order.ContextMenu=menu;
+        _order.PreviewMouseRightButtonDown+=(_,e)=>
+        {
+            if(e.OriginalSource is DependencyObject source&&ItemsControl.ContainerFromElement(_order,source) is ListBoxItem item)
+                item.IsSelected=true;
+        };
+        void AddAction(string title,Action action,Func<bool> enabled)
+        {
+            var item=new MenuItem{Header=title};
+            item.Click+=(_,_)=>action();
+            menu.Opened+=(_,_)=>item.IsEnabled=enabled();
+            menu.Items.Add(item);
+        }
+        AddAction("최종 크기 복사",()=>{if(CurrentHighlight() is { } frame)_copiedPlacement=frame.Visible;},()=>CurrentHighlight() is not null);
+        AddAction("최종 크기 붙여넣기 · 비율 유지",()=>PastePlacement(false,false),CanPaste);
+        AddAction("최종 크기 붙여넣기 · 채우고 크롭",()=>PastePlacement(false,true),CanPaste);
+        AddAction("최종 위치와 크기 붙여넣기",()=>PastePlacement(true,false),CanPaste);
+        bool CanPaste()=>_copiedPlacement is not null&&CurrentHighlight() is not null;
+    }
+
+    private BlurFocusFrame? CurrentHighlight()
+    {
+        if(SelectedStep is not { } step||_regions.FirstOrDefault(choice=>choice.Region.Id==step.RegionId) is not { } region)return null;
+        return step.HighlightFrame(region.Region.Bounds,_width,_height);
+    }
+
+    private void PastePlacement(bool position,bool fill)
+    {
+        if(_copiedPlacement is not { } reference||CurrentHighlight() is not { } current)return;
+        ChangeSelectedStep(step=>step.MatchPlacement(current,reference,position,fill));
+        SetEditMode(BlurFocusEditMode.Highlight);
     }
     private void Move(int offset)
     {

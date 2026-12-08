@@ -213,6 +213,34 @@ internal static class BlurFocusPreviewChecks
             var grabbedMatch=Equals(Placement("BeginPlacement",matchedEdge,true),true);
             Placement("MovePlacement",new SKPoint(matchedEdge.X-.04f,matchedEdge.Y));Placement("EndPlacement");
             check(grabbedMatch&&steps[0].Graphic is {FollowFocus:false,Crop.Right:>0},"editing the matched replacement switches to a manual crop");
+            var originalStroke=controls.OfType<CheckBox>().Single(box=>Equals(box.Content,"강조 원본에 테두리"));
+            var replacementStroke=controls.OfType<CheckBox>().Single(box=>Equals(box.Content,"교체 이미지에 테두리"));
+            originalStroke.IsChecked=true;
+            check(steps[0].Stroke is {Highlight:true,Graphic:false},"the original stroke can be enabled on its own");
+            replacementStroke.IsChecked=true;
+            check(steps[0].Stroke is {Highlight:true,Graphic:true},"both strokes can be enabled");
+            originalStroke.IsChecked=false;
+            check(steps[0].Stroke is {Highlight:false,Graphic:true},"the replacement stroke can remain enabled independently");
+            replacementStroke.IsChecked=false;
+            check(steps[0].Stroke is null,"both strokes can be turned off");
+
+            var sequence=controls.OfType<ListBox>().Single(list=>list.ContextMenu is not null);
+            void PlacementAction(string label)=>sequence.ContextMenu.Items.OfType<MenuItem>()
+                .Single(item=>Equals(item.Header,label)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            PlacementAction("최종 크기 복사");
+            sequence.SelectedIndex=1;
+            var previous=steps[1].HighlightFrame(second.Bounds,160,100).Visible;
+            PlacementAction("최종 크기 붙여넣기 · 비율 유지");
+            var resizedSecond=steps[1].HighlightFrame(second.Bounds,160,100).Visible;
+            check(Math.Abs(resizedSecond.Width-target.Visible.Width)<.0001&&Math.Abs(resizedSecond.X+resizedSecond.Width/2-previous.X-previous.Width/2)<.0001,
+                "the context menu copies the final size while preserving the receiving center");
+            var selection=controls.OfType<ComboBox>().Single(box=>box.Items.Count==4&&Equals(box.Items[0],"확대"));
+            selection.SelectedIndex=(int)BlurFocusEntrance.RotateZoom;
+            check(steps[1].MotionAt(.5).Angle<0&&steps[1].MotionAt(1).Angle==0,"rotation zoom is stored and settles at the authored frame");
+            selection.SelectedIndex=(int)BlurFocusEntrance.SlideZoom;
+            check(steps[1].MotionAt(.5).Offset>0&&steps[1].MotionAt(1).Offset==0,"slide zoom is stored and settles at the authored frame");
+            selection.SelectedIndex=(int)BlurFocusEntrance.FadeZoom;
+            check(steps[1].MotionAt(.5).Opacity==.25&&steps[1].MotionAt(1).Opacity==1,"fade zoom fades to the same final opacity");
         }
         finally { window.Close(); }
     }
