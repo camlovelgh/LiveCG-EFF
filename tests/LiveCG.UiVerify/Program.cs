@@ -180,6 +180,7 @@ internal static class Program
             if(args.Contains("--copied-region-shift")){CopiedRegionHorizontalDragChecks.Run(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
             if(args.Contains("--panes-ui")){TestFixtures.Create(folder);var secondPng=Path.Combine(folder,"두 번째 PNG.png");File.Copy(Path.Combine(folder,"타임라인 예제.png"),secondPng,true);OutputUiChecks.Run(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
             if(args.Contains("--effect-insertion")){TestFixtures.Create(folder);BroadcastUiChecks.RunInsertion(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
+            if(args.Contains("--preset-preview")){PresetPreviewChecks.Run(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
             if(args.Contains("--layer-editing")){TestFixtures.Create(folder);LayerPanelUiChecks.RunEditing(window,folder,Check);Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");return failures.Count==0?0:1;}
             Check(window.FindName("TimelineEditor") is not null,"professional track timeline exists");
             Check(window.FindName("RegionX") is null&&window.FindName("RegionY") is null,"numeric spatial coordinates removed");
