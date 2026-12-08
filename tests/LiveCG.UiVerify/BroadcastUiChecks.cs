@@ -74,7 +74,7 @@ internal static class BroadcastUiChecks
 
         ClickAsset(preset, bundled: true);
         var applied = region.Clips[^1];
-        check(presets.Length == 19 && region.Clips.Count == 3 && applied.AssetId == preset.Id && applied.Duration == 1.2 && At(applied, .3),
+        check(presets.Length == 23 && region.Clips.Count == 3 && applied.AssetId == preset.Id && applied.Duration == 1.2 && At(applied, .3),
             "one NEW preset click replaces the selection at the same start and keeps its authored duration");
         Call("SelectRegion", region, applied);
         var end = region.Clips.Max(item => item.End);
@@ -112,6 +112,13 @@ internal static class BroadcastUiChecks
         Call("FavoriteNameClicked", new TextBlock { DataContext = Favorite(preset.Name + " · 프리셋") }, ClickEvent());
         check(region.Clips.Count == 9 && region.Clips[^1].AssetId == preset.Id && At(region.Clips[^1], .4),
             "a favorited preset follows the same one-click replacement workflow");
+        region.Clips[^1].Section = ClipSection.Loop;
+        var vertical = presetList.Items.OfType<EffectAsset>().Single(item => item.Id == new Guid("d401a183-2fef-46f9-a2c1-3f2203ea2001"));
+        ClickAsset(vertical, bundled: true);
+        var combination = region.Clips.TakeLast(2).ToArray();
+        check(combination[0].Options.Kind == EffectKind.StampImpact && combination[0].Section == ClipSection.Intro &&
+            combination[1].Options.Kind == EffectKind.Sweep && combination[1].Section == ClipSection.Loop,
+            "the vertical preset preserves its authored intro and loop through the current one-click workflow");
     }
 
     public static void Run(MainWindow window,string folder,Action<bool,string> check)

@@ -295,7 +295,7 @@ public partial class MainWindow
             if (clips.Count == 0) { Notify("이 에셋에는 삭제된 효과만 있습니다. 내 효과에서 편집해 다시 저장하세요."); return; }
 
             if (!travel && selected is { Section: not ClipSection.Auto })
-                foreach (var clip in clips) clip.Section = selected.Section;
+                foreach (var clip in clips.Where(item => item.Section == ClipSection.Auto)) clip.Section = selected.Section;
 
             if (travel) PrepareTravelAsset(job, target, clips, replaced);
             if (target.Clips.Count - replaced.Count + clips.Count > 4000) throw new InvalidDataException("영역당 최대 4,000클립입니다.");

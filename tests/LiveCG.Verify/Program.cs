@@ -42,7 +42,7 @@ if(args.Contains("--v12-only")){await V12Checks.Run(folder,Check);Console.WriteL
 void Png(SKBitmap b,string path){using var image=SKImage.FromBitmap(b);using var data=image.Encode(SKEncodedImageFormat.Png,100);File.WriteAllBytes(path,data.ToArray());}
 if(args.Contains("--visual-repro")){BroadcastChecks.VisualRepro(folder,Check);return failures.Count==0?0:1;}
 if(args.Contains("--playback-only")){await PlaybackChecks.Run(folder,Check);Console.WriteLine($"RESULT {count-failures.Count}/{count} passed");return failures.Count==0?0:1;}
-Check(ProductInfo.SelectableEffects.Count(ProductInfo.IsNewEffect)==27,"27 new effects");
+Check(ProductInfo.SelectableEffects.Count(ProductInfo.IsNewEffect)==35,"35 NEW effects");
 Check(Enum.GetValues<StrengthLevel>().Length==5,"five named strength levels");
 var identityRegion=new EffectRegion();var regionHash=identityRegion.GetHashCode();identityRegion.Bounds=new(.2,.2,.2,.2);identityRegion.Name="변경";
 Check(identityRegion.GetHashCode()==regionHash,"region identity stays stable during spatial and name edits");

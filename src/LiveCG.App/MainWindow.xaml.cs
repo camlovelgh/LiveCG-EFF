@@ -41,6 +41,7 @@ public partial class MainWindow : Window
         Choices(LoopPeriodBox,["0.25","0.5","1","1.5","2","3","5"]);
         Choices(EndHoldBox,["0","0.5","1","2","3"]);Choices(ClipDurationBox,["0.5","0.8","1","1.5","2","3","5"]);
         Choices(EffectSpeedBox,["0.25","0.5","1","1.5","2","4"]);Choices(StrengthBox,ProductInfo.Strengths.Select(ProductInfo.StrengthName).ToArray());
+        Choices(QuickSpeedBox,["0.25","0.5","1","1.5","2","4"]);Choices(QuickStrengthBox,ProductInfo.Strengths.Select(ProductInfo.StrengthName).ToArray());
         Choices(BackgroundBox,["테두리색 추정","투명","직접 색상","원본 유지"]);
         foreach(var kind in ProductInfo.SelectableEffects.Where(k=>k!=EffectKind.UserMotion))
         {
@@ -69,12 +70,12 @@ public partial class MainWindow : Window
     private static double Number(string text,string label)
     {if(double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out var value)&&double.IsFinite(value))return value;throw new InvalidDataException(label+"에 올바른 숫자를 입력하세요.");}
     private void Notify(string text)=>StatusText.Text=text;
-    private void MarkEdited(bool allFiles=false)
+    private void MarkEdited(bool allFiles=false,EditorState? snapshot=null)
     {
         _dirty=true;Preview.ModelChanged();
         foreach(var job in allFiles?_jobs:_current is null?Enumerable.Empty<ImageJob>():new[]{_current})
         {job.Progress=0;job.Status=!File.Exists(job.SourcePath)?"원본 다시 연결 필요":job.Regions.Count==0?"영역 지정 대기":$"편집 중 · 영역 {job.Regions.Count}개";job.Detail=string.IsNullOrEmpty(job.OutputPath)?"":"연결된 출력 · "+job.OutputPath;}
-        RecordEdit();
+        RecordEdit(snapshot);
     }
     private void Error(Exception ex){Notify(ex.Message);MessageBox.Show(this,ex.Message,"LiveCG-EFF · 확인",MessageBoxButton.OK,MessageBoxImage.Warning);}
     private void SetBusy(bool busy){_busy=busy;TimelinePanel.IsEnabled=!busy;FileList.IsEnabled=!busy;ExportButton.IsEnabled=!busy;RetryButton.IsEnabled=!busy;CancelButton.IsEnabled=busy;OutputKindBox.IsEnabled=!busy;OutputFolderBox.IsEnabled=!busy;ExportScopeBox.IsEnabled=!busy;FpsBox.IsEnabled=!busy;QualityBox.IsEnabled=!busy;EndHoldBox.IsEnabled=!busy;if(MouseProperties.TryGetValue("EndHoldBox",out var mouse))mouse.IsEnabled=!busy;SetWorkspaceBusy(busy);RefreshOutputSettings();UpdateHistoryButtons();UpdateJobEffectButtons();}
@@ -128,6 +129,7 @@ public partial class MainWindow : Window
     private void FileSelectionChanged(object sender,SelectionChangedEventArgs e)
     {
         if(_loading||_busy)return;
+        if(FileList.SelectedItems.Count>1&&_current is not null&&FileList.SelectedItems.Contains(_current))return;
         var next=e.AddedItems.Cast<ImageJob>().LastOrDefault()??FileList.SelectedItem as ImageJob;
         if(next is not null&&next!=_current)DisplayJob(next);
     }
@@ -151,17 +153,38 @@ public partial class MainWindow : Window
 
     private void RefreshRegionList()
     {
-        var previous=_loading;_loading=true;RegionList.Tag=_current?.SourcePath??"";LayerCountText.Text=(_current?.Regions.Count??0)+"개";RegionList.ItemsSource=LayerGraph.Rows(_current?.Regions??[]).Where(r=>r.Mask is null).Select(r=>r.Region).ToList();RegionList.SelectedItem=_region;_loading=previous;
+        var previous=_loading;_loading=true;
+        var multiIds=RegionList.SelectedItems.Cast<EffectRegion>().Select(r=>r.Id).ToHashSet();
+        RegionList.Tag=_current?.SourcePath??"";
+        var items=LayerGraph.Rows(_current?.Regions??[]).Where(r=>r.Mask is null).Select(r=>r.Region).ToList();
+        RegionList.ItemsSource=items;
+        if(multiIds.Count>1&&items.Count(r=>multiIds.Contains(r.Id))>1)
+        {
+            RegionList.SelectedItems.Clear();
+            foreach(var r in items.Where(r=>multiIds.Contains(r.Id)))RegionList.SelectedItems.Add(r);
+        }
+        else RegionList.SelectedItem=_region;
+        var selCount=RegionList.SelectedItems.Count;
+        LayerCountText.Text=selCount>1?$"선택 {selCount} / {_current?.Regions.Count??0}개":(_current?.Regions.Count??0)+"개";
+        _loading=previous;
     }
-    private void SelectRegion(EffectRegion? region,EffectClip? clip=null,bool chooseFirst=true)
+    private void SelectRegion(EffectRegion? region,EffectClip? clip=null,bool chooseFirst=true,bool preserveMultiSelection=false)
     {
         if(_clip is not null)CommitClip(false);CommitRegion(false);
         CommitMask(false);ClearMaskSelection();
         _region=region;
         _clip=clip??(region?.Clips.Contains(_clip!)==true?_clip:chooseFirst?region?.Clips.OrderBy(c=>c.Start).FirstOrDefault():null);
         _selectionEpoch++;_loading=true;
-        if(RegionList.Items.Count!=(_current?.Regions.Count??0))RegionList.Items.Refresh();
-        RegionList.SelectedItem=region;RegionNameBox.Text=region?.Name??"";
+        if(region is not null&&!RegionList.Items.Contains(region))
+            RegionList.ItemsSource=LayerGraph.Rows(_current?.Regions??[]).Where(r=>r.Mask is null).Select(r=>r.Region).ToList();
+        if(!preserveMultiSelection)
+        {
+            RegionList.SelectedItems.Clear();
+            if(region is not null&&RegionList.Items.Contains(region))RegionList.SelectedItem=region;
+        }
+        var selCount=RegionList.SelectedItems.Count;
+        LayerCountText.Text=selCount>1?$"선택 {selCount} / {_current?.Regions.Count??0}개":(_current?.Regions.Count??0)+"개";
+        RegionNameBox.Text=region?.Name??"";
         RegionLockCheck.IsChecked=region?.Locked??false;BackgroundBox.SelectedIndex=(int)(region?.Background??BackgroundMode.Auto);
         BackgroundColorBox.Text=region?.BackgroundColor??"#FFFFFF";BackgroundColorBox.IsEnabled=region?.Background==BackgroundMode.Solid;
         if(SKColor.TryParse(region?.BackgroundColor??"#FFFFFF",out var swatch))ColorSwatch.Background=new SolidColorBrush(Color.FromArgb(swatch.Alpha,swatch.Red,swatch.Green,swatch.Blue));
@@ -170,15 +193,28 @@ public partial class MainWindow : Window
         _loading=false;LoadClipFields();LoadGroupFields();UpdateSelectionLabel();TimelineEditor.InvalidateVisual();Preview.InvalidateVisual();
         if(!_restoring&&!_gestureActive&&_history.Current is { } history)_history.UpdateSelection(history with{File=_current?.SourcePath,Region=_region?.Id,Clip=_clip?.Id,Time=_time,SelectedClips=TimelineEditor.SelectedClipIds.ToArray(),Mask=_selectedMask?.Id});
     }
-    private void RegionSelectionChanged(object sender,SelectionChangedEventArgs e){if(!_loading){Preview.CancelGesture();SelectRegion(RegionList.SelectedItem as EffectRegion);}}
+    private void RegionSelectionChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(_loading)return;
+        Preview.CancelGesture();
+        var active=e.AddedItems.Cast<EffectRegion>().LastOrDefault()
+            ??(_region is not null&&RegionList.SelectedItems.Contains(_region)?_region:RegionList.SelectedItem as EffectRegion);
+        SelectRegion(active,preserveMultiSelection:RegionList.SelectedItems.Count>1);
+    }
     private void LoadClipFields()
     {
         var previous=_loading;_loading=true;
         var options=_clip?.Options??_defaultEffect;
         ClipStartBox.Text=F(_clip?.Start??_time);ClipDurationBox.Text=F(_clip?.Duration??_defaultClipDuration);
         StrengthBox.SelectedIndex=ProductInfo.StrengthIndex(options.Strength);EffectSpeedBox.Text=F(options.Speed);ClipEnabledCheck.IsChecked=_clip?.Enabled??true;
+        StrengthScaleBox.Text = F((options.StrengthScale ?? 1) * 100);
         ClipLoopCheck.IsChecked=_clip?.Loop??_defaultLoop;LoopPeriodBox.Text=F(_clip?.LoopPeriod??_defaultLoopPeriod);
         EffectLabel.Text=_clip is null?$"{ProductInfo.EffectName(options.Kind)} · ＋버튼으로 클립 추가":$"{ProductInfo.EffectName(options.Kind)} · 선택 클립";
+        QuickClipTitle.Text=_clip is null?"빠른 조정 · 클립을 선택하세요":$"빠른 조정 · {ProductInfo.EffectName(options.Kind)} ({F(_clip.Duration)}초)";
+        QuickClipBar.IsEnabled=_clip is not null&&!_busy;
+        QuickStrengthBox.SelectedIndex=ProductInfo.StrengthIndex(options.Strength);QuickSpeedBox.Text=F(options.Speed);QuickLoopCheck.IsChecked=_clip?.Loop??_defaultLoop;
+        TravelRouteButton.Visibility=options.Kind==EffectKind.TravelRoute?Visibility.Visible:Visibility.Collapsed;
+        DigitCellButton.Visibility=options.Kind is EffectKind.DigitRoll or EffectKind.Bounce?Visibility.Visible:Visibility.Collapsed;
         ShowEffectColor();
         if(options.Kind==EffectKind.DigitRoll&&_region is not null){var count=Preview.DigitCount(_region);EffectLabel.Text+=count>0?$" · 숫자 {count}칸":" · 숫자 칸을 못 찾았습니다. 아래 숫자 칸 편집을 사용하세요.";}
         LoadSoftnessFields();
@@ -191,14 +227,20 @@ public partial class MainWindow : Window
         var presetSelected = BundledPresets?.SelectedItem is EffectAsset;
         foreach (var thumbnail in _thumbnails)
         {
-            thumbnail.Selected = thumbnail.Kind == kind && !(presetSelected && ProductInfo.IsNewEffect(thumbnail.Kind));
+            var selected = thumbnail.Kind == kind && !(presetSelected && ProductInfo.IsNewEffect(thumbnail.Kind));
+            if(thumbnail.Selected==selected)continue;
+            thumbnail.Selected=selected;
             thumbnail.InvalidateVisual();
         }
     }
     private void UpdateSelectionLabel()
     {
         SelectedRegionText.Text=_region?.Name??"영역 선택";var index=_region is null?-1:_current?.Regions.IndexOf(_region)??-1;
-        SelectedRegionText.ToolTip=index<0?"선택 영역 없음 · 직접 지정 후 효과를 추가하세요":$"✓ {index+1:00}  {_region!.Name} 선택됨 · {_region.Clips.Count}개 효과{(_region.Locked?" · 위치 잠금":"")}{(TimelineEditor.SelectedClipIds.Count>1?$" · {TimelineEditor.SelectedClipIds.Count}개 클립 선택":"")}";
+        var selCount=RegionList.SelectedItems.Count;
+        LayerCountText.Text=selCount>1?$"선택 {selCount} / {_current?.Regions.Count??0}개":(_current?.Regions.Count??0)+"개";
+        var multiLayers=selCount>1?$" · {selCount}개 레이어 선택됨":"";
+        UpdateLayerActions();
+        SelectedRegionText.ToolTip=index<0?"선택 영역 없음 · 직접 지정 후 효과를 추가하세요":$"✓ {index+1:00}  {_region!.Name} 선택됨 · {_region.Clips.Count}개 효과{(_region.Locked?" · 위치 잠금":"")}{multiLayers}{(TimelineEditor.SelectedClipIds.Count>1?$" · {TimelineEditor.SelectedClipIds.Count}개 클립 선택":"")}";
     }
     private bool CommitRegion(bool report)
     {
@@ -222,7 +264,12 @@ public partial class MainWindow : Window
         if(_loading)return true;
         try
         {
-            var options=(_clip?.Options??_defaultEffect) with {Strength=ProductInfo.StrengthAt(StrengthBox.SelectedIndex),Speed=Number(EffectSpeedBox.Text,"속도")};
+            var previousOptions = _clip?.Options ?? _defaultEffect;
+            var percent = Number(StrengthScaleBox.Text, "미세 강도");
+            double? strengthScale = StrengthScaleBox.Text == F((previousOptions.StrengthScale ?? 1) * 100)
+                ? previousOptions.StrengthScale : percent == 100 ? null : percent / 100;
+            var options = previousOptions with { Strength = ProductInfo.StrengthAt(StrengthBox.SelectedIndex),
+                Speed = Number(EffectSpeedBox.Text, "속도"), StrengthScale = strengthScale };
             options.Validate();var duration=Number(ClipDurationBox.Text,"클립 길이");if(duration is <.016 or >300)throw new InvalidDataException("클립 길이는 0.016~300초입니다.");
             var loop=ClipLoopCheck.IsChecked==true;var period=Number(LoopPeriodBox.Text,"반복 주기");
             new EffectClip{Loop=loop,LoopPeriod=period}.Validate();
@@ -243,8 +290,25 @@ public partial class MainWindow : Window
         }catch(Exception ex){if(report)Error(ex);return false;}
     }
     private void ClipOptionsChanged(object sender,RoutedEventArgs e)
-    {if(_loading)return;if(CommitClip(true)){MarkEdited();LoadClipFields();RefreshTimeline();}}
+    {if(_loading||_busy)return;if(CommitClip(true)){MarkEdited();if(!_gestureActive)LoadClipFields();RefreshTimeline();}}
     private void ClipComboChanged(object sender,SelectionChangedEventArgs e)=>QueueEdit(()=>ClipOptionsChanged(sender,e));
+    private void OpenClipPropertiesTab(object sender,RoutedEventArgs e)=>EffectsTabs.SelectedItem=ClipPropertiesTab;
+    private void QuickStrengthChanged(object sender,SelectionChangedEventArgs e)
+    {if(!_loading&&QuickStrengthBox.SelectedIndex>=0&&QuickStrengthBox.SelectedIndex!=StrengthBox.SelectedIndex)ApplyQuickClip(()=>StrengthBox.SelectedIndex=QuickStrengthBox.SelectedIndex);}
+    private void QuickSpeedEdited(object sender,RoutedEventArgs e)
+    {if(!_loading&&QuickSpeedBox.Text!=EffectSpeedBox.Text)ApplyQuickClip(()=>EffectSpeedBox.Text=QuickSpeedBox.Text);}
+    private void QuickSpeedChanged(object sender,SelectionChangedEventArgs e)=>QueueEdit(()=>QuickSpeedEdited(sender,e));
+    private void QuickLoopChanged(object sender,RoutedEventArgs e)
+    {if(!_loading&&ClipLoopCheck.IsChecked!=QuickLoopCheck.IsChecked)ApplyQuickClip(()=>ClipLoopCheck.IsChecked=QuickLoopCheck.IsChecked);}
+    private void ApplyQuickClip(Action updateFields)
+    {
+        if(_busy||_clip is null)return;
+        _loading=true;
+        try{updateFields();}
+        finally{_loading=false;}
+        if(CommitClip(true)){MarkEdited();RefreshTimeline();PeekActiveClip();}
+        LoadClipFields();
+    }
     private void SelectEffect(EffectKind kind)
     {
         if(kind==EffectKind.TravelRoute){OpenTravelRoute(this,new RoutedEventArgs());return;}
@@ -282,6 +346,23 @@ public partial class MainWindow : Window
     {
         if(_busy||_region is null||_current is null||!CommitClip(true)||!CommitRegion(true))return;
         if(_current.Regions.Count>=100){Notify("영역은 파일당 최대 100개입니다.");return;}
+        var multi=SelectedRegions();
+        if(multi.Count>1)
+        {
+            var includeIds=multi.Select(r=>r.Id).ToHashSet();
+            foreach(var g in multi.Where(r=>r.Role==RegionRole.Group))foreach(var c in _current.Regions.Where(c=>c.ParentId==g.Id))includeIds.Add(c.Id);
+            var sourceList=_current.Regions.Where(r=>includeIds.Contains(r.Id)).ToList();
+            if(_current.Regions.Count+sourceList.Count>100){Notify("영역은 파일당 최대 100개입니다.");return;}
+            var multiCopies=CloneLayerSelection(sourceList);
+            foreach(var (orig,dup) in sourceList.Zip(multiCopies))
+            {
+                if(orig.Role==RegionRole.EffectArea&&orig.ParentId is { } pid&&!includeIds.Contains(pid)){dup.Role=RegionRole.EffectArea;dup.ParentId=pid;}
+                if(dup.ParentId is null||!includeIds.Contains(orig.ParentId??Guid.Empty))dup.Name=dup.Name[..Math.Min(dup.Name.Length,95)]+" 복사";
+                dup.Locked=false;
+                Preview.RegisterCopiedRegion(dup.Id,orig.Id,orig.Bounds.Y);
+            }
+            _current.Regions.InsertRange(0,multiCopies);RefreshRegionList();SelectRegionsInPanel(multiCopies);MarkEdited();RefreshTimeline();return;
+        }
         var source=_current.Regions.Where(r=>r.Id==_region.Id||r.ParentId==_region.Id).ToList();if(_current.Regions.Count+source.Count>100){Notify("영역은 파일당 최대100개입니다.");return;}var copies=LayerGraph.Copy(source);var copy=copies[source.IndexOf(_region)];if(_region.Role==RegionRole.EffectArea){copy.Role=_region.Role;copy.ParentId=_region.ParentId;}copy.Name+=" 복사";copy.Locked=false;
         for(var i=0;i<copies.Count;i++)Preview.RegisterCopiedRegion(copies[i].Id,source[i].Id,source[i].Bounds.Y);
         _current.Regions.InsertRange(0,copies);RefreshRegionList();SelectRegion(copy);MarkEdited();RefreshTimeline();
@@ -289,7 +370,10 @@ public partial class MainWindow : Window
     }
     private void DeleteRegion(object sender,RoutedEventArgs e)
     {
-        if(_busy||_current is null||_region is null)return;Preview.CancelGesture();TimelineEditor.CancelGesture();var id=_region.Id;_current.Regions.RemoveAll(r=>r.Id==id||r.ParentId==id);_region=null;_clip=null;
+        if(_busy||_current is null||_region is null)return;Preview.CancelGesture();TimelineEditor.CancelGesture();
+        var ids=SelectedRegions().Select(r=>r.Id).ToHashSet();if(ids.Count==0)ids.Add(_region.Id);
+        _current.Regions.RemoveAll(r=>ids.Contains(r.Id)||(r.ParentId is { } pid&&ids.Contains(pid)));_region=null;_clip=null;
+        RegionList.SelectedItems.Clear();
         SelectRegion(_current.Regions.FirstOrDefault());RefreshRegionList();MarkEdited();RefreshTimeline();
     }
     private void AddClip(object sender,RoutedEventArgs e)=>AddNewClip(false);

@@ -38,19 +38,35 @@ public static class RegionRaster
         if(soft&&!(r.SeparationTarget==SeparationTarget.Text&&r.ContentOnly)&&r.Softness.Enabled&&r.Softness.Maximum>0)
         {
             var width=b.Width;var height=b.Height;var n=width*height;var inside=new bool[n];
-            for(var y=0;y<height;y++)for(var x=0;x<width;x++)inside[y*width+x]=b.GetPixel(x,y).Alpha>=128;
-            var toIn=Distance(inside,width,height,true);var toOut=Distance(inside,width,height,false);var bounds=r.Bounds.Pixels(w,h);bounds.Offset(-rect.Left,-rect.Top);
-            for(var y=0;y<height;y++)for(var x=0;x<width;x++)
+            unsafe
             {
-                var s=r.Softness;var feather=s.Width;
-                if(s.SeparateSides){var nearest=Math.Abs(y-bounds.Top);feather=s.Top;var d=Math.Abs(x-bounds.Right);if(d<nearest){nearest=d;feather=s.Right;}d=Math.Abs(y-bounds.Bottom);if(d<nearest){nearest=d;feather=s.Bottom;}if(Math.Abs(x-bounds.Left)<nearest)feather=s.Left;}
-                if(feather<=0)continue;var i=y*width+x;var distance=inside[i]?toOut[i]-.5:-(toIn[i]-.5);
-                // A full-rectangle mask has no outside seed in the bitmap. Include its true edge.
-                if(inside[i])distance=Math.Min(distance,Math.Min(Math.Min(x+.5,width-x-.5),Math.Min(y+.5,height-y-.5)));
-                var t=Math.Clamp(s.Direction switch{SoftDirection.Inside=>distance/feather,SoftDirection.Outside=>1+distance/feather,_=>.5+distance/feather},0,1);
-                var smooth=t*t*(3-2*t);var a=Math.Pow(smooth,1/s.Strength);
-                b.SetPixel(x,y,SKColors.White.WithAlpha((byte)Math.Round(a*255)));
+                var ptr=(byte*)b.GetPixels().ToPointer();
+                var rowBytes=b.RowBytes;
+                for(var y=0;y<height;y++)
+                {
+                    var row=ptr+y*rowBytes;
+                    var baseIndex=y*width;
+                    for(var x=0;x<width;x++)inside[baseIndex+x]=row[x*4+3]>=128;
+                }
+                var toIn=Distance(inside,width,height,true);var toOut=Distance(inside,width,height,false);var bounds=r.Bounds.Pixels(w,h);bounds.Offset(-rect.Left,-rect.Top);
+                var s=r.Softness;var separate=s.SeparateSides;var invStrength=1.0/s.Strength;
+                for(var y=0;y<height;y++)
+                {
+                    var row=ptr+y*rowBytes;
+                    var baseIndex=y*width;
+                    for(var x=0;x<width;x++)
+                    {
+                        var feather=s.Width;
+                        if(separate){var nearest=Math.Abs(y-bounds.Top);feather=s.Top;var d=Math.Abs(x-bounds.Right);if(d<nearest){nearest=d;feather=s.Right;}d=Math.Abs(y-bounds.Bottom);if(d<nearest){nearest=d;feather=s.Bottom;}if(Math.Abs(x-bounds.Left)<nearest)feather=s.Left;}
+                        if(feather<=0)continue;var i=baseIndex+x;var distance=inside[i]?toOut[i]-.5:-(toIn[i]-.5);
+                        if(inside[i])distance=Math.Min(distance,Math.Min(Math.Min(x+.5,width-x-.5),Math.Min(y+.5,height-y-.5)));
+                        var t=Math.Clamp(s.Direction switch{SoftDirection.Inside=>distance/feather,SoftDirection.Outside=>1+distance/feather,_=>.5+distance/feather},0,1);
+                        var smooth=t*t*(3-2*t);var alpha=(byte)Math.Round(Math.Pow(smooth,invStrength)*255);
+                        var px=row+x*4;px[0]=alpha;px[1]=alpha;px[2]=alpha;px[3]=alpha;
+                    }
+                }
             }
+            b.NotifyPixelsChanged();
         }
         if(includeCutout&&ActiveCutout(r) is { } cutout)
         {using var decoded=!soft&&!string.IsNullOrEmpty(cutout.ErasePng)?SKBitmap.Decode(Convert.FromBase64String(cutout.ErasePng)):cutout.Decode();using var image=SKImage.FromBitmap(decoded);using var mask=new SKBitmap(rect.Width,rect.Height);mask.Erase(SKColors.Transparent);using(var c=new SKCanvas(mask)){var original=ObjectExtractor.PixelRect(r.Bounds,w,h);c.DrawImage(image,SKRect.Create(original.Left-rect.Left,original.Top-rect.Top,original.Width,original.Height));}Multiply(b,mask);}

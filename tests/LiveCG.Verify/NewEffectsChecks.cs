@@ -90,6 +90,11 @@ internal static class NewEffectsChecks
             var assets=AssetStore.List(out var errors);
             check(assets.Any(asset=>asset.Id==valid.Id)&&errors.Any(error=>error.StartsWith("unreadable.lcgeffect.json")), "invalid user asset is skipped and named while valid assets remain");
             check(File.Exists(invalid),"unreadable asset is preserved");
+            var scaled = new EffectAsset { Clips = [new() { Options = new() { Kind = EffectKind.HeartbeatPulse, Strength = StrengthLevel.Strong, StrengthScale = 1.25 } }] };
+            AssetStore.Save(scaled);
+            var options = DocumentStore.Load<EffectAsset>(AssetStore.PathFor(scaled.Id)).Clips[0].Options;
+            check(options.StrengthScale == 1.25 && Math.Abs(options.Power - 2.0625) < 1e-8 && new EffectOptions().StrengthScale is null,
+                "custom strength survives the asset round trip and legacy strength keeps its original scale");
             using var source=SKBitmap.Decode(Path.Combine(folder,"sample.png"));
             using var scene=new EffectScene(source);
             foreach(var kind in Enum.GetValues<EffectKind>().Where(ProductInfo.IsRetiredEffect))

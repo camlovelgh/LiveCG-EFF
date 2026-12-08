@@ -14,26 +14,37 @@ public partial class MainWindow
     private EditorPreferences _editor=new();
     private readonly EditHistory _history=new();
     private sealed record CopiedClip(EffectClip Clip,int Row,double Offset);
-    private sealed record CopiedRegionBundle(Guid SourceJobId,int PrimaryIndex,List<EffectRegion> Regions,List<(Guid SourceId,double OriginY)> Origins);
+    private sealed record CopiedRegionBundle(Guid SourceJobId,string SourcePath,int PrimaryIndex,bool Multiple,List<EffectRegion> Regions);
     private List<CopiedClip>? _clipboard;
     private CopiedRegionBundle? _regionClipboard;
     private bool _gestureActive,_gestureDirtyBefore,_restoring,_defaultLoop;
     private double _defaultLoopPeriod=1;
     private MotionDefinition? _defaultMotion;
-    private string? _gestureJson;
+    private EditorState? _gestureBefore;
     private sealed record QualityChoice(string Name,int Crf){public override string ToString()=>Name;}
     private static readonly QualityChoice[] Qualities=[new("최고 화질",10),new("고화질 (권장)",18),new("균형",24),new("작은 파일",30)];
 
     private EditorState CaptureState()=>new(JsonSerializer.Serialize(new ProjectDocument{Jobs=_jobs.Select(j=>j.Snapshot()).ToList(),Video=_video with{}}),_current?.SourcePath,_region?.Id,_clip?.Id,_time,TimelineEditor.SelectedClipIds.ToArray(),_selectedMask?.Id);
     private void ResetHistory(){_history.Reset(CaptureState());UpdateHistoryButtons();}
-    private void RecordEdit(){if(!_restoring&&!_loading&&!_gestureActive){_history.Record(CaptureState());UpdateHistoryButtons();}}
+    private void RecordEdit(EditorState? snapshot=null){if(!_restoring&&!_loading&&!_gestureActive){_history.Record(snapshot??CaptureState());UpdateHistoryButtons();}}
     private void UpdateHistoryButtons(){UndoButton.IsEnabled=!_busy&&_history.CanUndo;RedoButton.IsEnabled=!_busy&&_history.CanRedo;}
-    private void BeginGesture(){if(_restoring)return;RecordEdit();_gestureJson=CaptureState().Json;_gestureActive=true;_gestureDirtyBefore=_dirty;}
+    private void BeginGesture()
+    {
+        if(_restoring||_loading||_gestureActive)return;
+        _gestureBefore=CaptureState();RecordEdit(_gestureBefore);_gestureActive=true;_gestureDirtyBefore=_dirty;
+    }
     private void EndGesture(bool commit)
     {
+        var before=_gestureBefore;_gestureBefore=null;
+        if(!_gestureActive||before is null)return;
         _gestureActive=false;
-        if(commit&&_gestureJson!=CaptureState().Json)MarkEdited();else _dirty=_gestureDirtyBefore;
-        _gestureJson=null;
+        var current=CaptureState();
+        if(commit&&before.Json!=current.Json)MarkEdited(snapshot:current);
+        else
+        {
+            if(!commit&&current.Json!=before.Json)RestoreEdit(before);
+            _dirty=_gestureDirtyBefore;
+        }
         RefreshRegionList();LoadClipFields();LoadGroupFields();RefreshTimeline();UpdateSelectionLabel();UpdateHistoryButtons();
     }
     private void RestoreEdit(EditorState? state)
@@ -78,7 +89,6 @@ public partial class MainWindow
         var selected=TimelineEditor.SelectedClips.ToList();if(selected.Count==0)selected.Add((_region!,_clip));
         var rows=LayerGraph.Rows(_current!.Regions).Where(r=>r.Mask is null).Select(r=>r.Region).ToList();var firstRow=selected.Min(x=>rows.IndexOf(x.Region));var firstTime=selected.Min(x=>x.Clip.Start);
         _clipboard=selected.Select(x=>new CopiedClip(x.Clip.Copy(),rows.IndexOf(x.Region)-firstRow,x.Clip.Start-firstTime)).ToList();
-        _regionClipboard=null;
         if(JobEffectBundle.FromJob(_current) is { } bundle){_jobEffectsClipboard=bundle;UpdateJobEffectButtons();}
         Notify($"{selected.Count}개 효과 복사 · 타임라인 커서 또는 01 자료 목록에 붙여넣을 수 있습니다.");
     }
@@ -131,35 +141,38 @@ public partial class MainWindow
     }
     private bool CopySelectedRegion()
     {
-        if(_busy||_region is null||_current is null||!CommitClip(true)||!CommitRegion(true))return false;
-        var source=_current.Regions.Where(r=>r.Id==_region.Id||r.ParentId==_region.Id).ToList();
-        var snapshots=source.Select(r=>r.Copy(false)).ToList();
-        var origins=source.Select(r=>(r.Id,r.Bounds.Y)).ToList();
-        _regionClipboard=new(_current.BroadcastId,source.IndexOf(_region),snapshots,origins);
-        _clipboard=null;
+        if(_busy||_region is null||_current is null||!CommitClip(true)||!CommitRegion(true)||!CommitMask(true))return false;
+        var selected=SelectedRegions();
+        var source=_current.Regions.Where(r=>selected.Contains(r)||selected.Any(parent=>parent.Id==r.ParentId)).ToList();
+        var primary=source.IndexOf(_region);
+        if(primary<0)return false;
+        _regionClipboard=new(_current.BroadcastId,_current.SourcePath,primary,selected.Count>1,source.Select(r=>r.Copy(false)).ToList());
+        _clipboard=null;_maskClipboard=null;UpdateLayerActions();
         if(JobEffectBundle.FromJob(_current) is { } bundle){_jobEffectsClipboard=bundle;UpdateJobEffectButtons();}
-        Notify("영역 복사 완료 · Ctrl+V로 붙여넣은 뒤 Shift+드래그로 수평 이동할 수 있습니다.");
+        Notify($"레이어 {source.Count}개 복사 · 현재 자료나 다른 자료에 붙여넣을 수 있습니다.");
         return true;
     }
     private bool PasteCopiedRegion()
     {
-        if(_busy||_current is null||_regionClipboard is not { } bundle||!CommitClip(true)||!CommitRegion(true))return false;
+        if(_busy||_current is null||_regionClipboard is not { } bundle||!CommitClip(true)||!CommitRegion(true)||!CommitMask(true))return false;
         if(_current.Regions.Count+bundle.Regions.Count>100){Notify("영역은 파일당 최대 100개입니다.");return false;}
-        var copies=LayerGraph.Copy(bundle.Regions);
-        var copy=copies[Math.Clamp(bundle.PrimaryIndex,0,copies.Count-1)];
-        var originalPrimary=bundle.Regions[Math.Clamp(bundle.PrimaryIndex,0,bundle.Regions.Count-1)];
-        if(originalPrimary.Role==RegionRole.EffectArea&&originalPrimary.ParentId is { } parentId&&_current.Regions.Any(r=>r.Id==parentId&&r.Role==RegionRole.Group))
-        {
-            copy.Role=RegionRole.EffectArea;
-            copy.ParentId=parentId;
-        }
-        copy.Name+=" 복사";
-        copy.Locked=false;
+        StopPlayback();
+        var copies=CloneLayerSelection(bundle.Regions);
+        var sameJob=bundle.SourceJobId==_current.BroadcastId;
+        var sameSource=string.Equals(bundle.SourcePath,_current.SourcePath,StringComparison.OrdinalIgnoreCase);
         for(var i=0;i<copies.Count;i++)
-            Preview.RegisterCopiedRegion(copies[i].Id,bundle.Origins[i].SourceId,bundle.Origins[i].OriginY);
+        {
+            var copy=copies[i];var original=bundle.Regions[i];
+            if(sameJob&&copy.ParentId is null&&original.ParentId is { } parentId&&_current.Regions.Any(r=>r.Id==parentId&&r.Role==RegionRole.Group))
+            {copy.Role=RegionRole.EffectArea;copy.ParentId=parentId;}
+            if(!sameSource){copy.Cutout=null;copy.DigitDividers=[];}
+            if(sameJob)Preview.RegisterCopiedRegion(copy.Id,original.Id,original.Bounds.Y);
+            if(i==bundle.PrimaryIndex||(bundle.Multiple&&copy.ParentId is null))copy.Name=copy.Name[..Math.Min(copy.Name.Length,95)]+" 복사";
+            copy.Locked=false;
+        }
         _current.Regions.InsertRange(0,copies);
         RefreshRegionList();
-        SelectRegion(copy);
+        if(bundle.Multiple)SelectRegionsInPanel(copies);else SelectRegion(copies[bundle.PrimaryIndex]);
         MarkEdited();
         RefreshTimeline();
         Notify("영역 붙여넣기 완료 · Shift를 누른 채 드래그하면 원본 영역과 같은 Y(수평선)로 이동합니다.");
@@ -228,6 +241,10 @@ public partial class MainWindow
                 else if(inRegionSurface&&_regionClipboard is not null)PasteCopiedRegion();
                 else PasteClip(this,e);
             }
+            else if(key==Key.G&&modifiers==ModifierKeys.Control)GroupSelectedLayers();
+            else if(key==Key.G)UngroupSelectedGroup();
+            else if(key==Key.C&&inMaterialPanel)CopyJobEffects(this,e);
+            else if(key==Key.V&&inMaterialPanel)PasteJobEffects(this,e);
             else if(key==Key.C)CopyClip(this,e);
             else if(key==Key.V)PasteClip(this,e);
             else if(key==Key.D&&modifiers==ModifierKeys.Control&&_region is not null)DuplicateRegion(this,e);

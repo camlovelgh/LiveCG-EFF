@@ -137,7 +137,7 @@ public sealed partial class EffectScene : IDisposable
             {
                 var q = Math.Pow(p, 1 / speed); var ease = (float)(1 - Math.Pow(1 - q, 3));
                 if(time<clip.End&&EffectMotionRenderer.IsRasterEffect(clip.Options.Kind))state.HasReveal=true;
-                if(clip.Options.Kind is not (EffectKind.WipeRight or EffectKind.WipeFromRight or EffectKind.WipeFromTop or EffectKind.WipeFromBottom or EffectKind.Typewriter or EffectKind.CardFlip or EffectKind.InkSpread or EffectKind.FocusPull or EffectKind.EchoTrail or EffectKind.CenterCurtain or EffectKind.VenetianShutter or EffectKind.IrisOpen or EffectKind.CharacterRotateRise or EffectKind.SplitConverge or EffectKind.TileAssemble))state.Alpha *= ease;
+                if(clip.Options.Kind is not (EffectKind.WipeRight or EffectKind.WipeFromRight or EffectKind.WipeFromTop or EffectKind.WipeFromBottom or EffectKind.Typewriter or EffectKind.CardFlip or EffectKind.InkSpread or EffectKind.FocusPull or EffectKind.EchoTrail or EffectKind.CenterCurtain or EffectKind.VenetianShutter or EffectKind.IrisOpen or EffectKind.CharacterRotateRise or EffectKind.SplitConverge or EffectKind.TileAssemble or EffectKind.SpringDigitDrop or EffectKind.StampImpact or EffectKind.SideTabSlide))state.Alpha *= ease;
                 switch (clip.Options.Kind)
                 {
                     case EffectKind.RiseIn: state.Y += (1 - ease) * bounds.Height * (.65f + .4f * power); break;
@@ -148,6 +148,33 @@ public sealed partial class EffectScene : IDisposable
                     case EffectKind.WipeFromBottom: state.CropTop=Math.Max(state.CropTop,1-ease); break;
                     case EffectKind.ZoomIn: state.Scale *= .12f + .88f * ease; break;
                     case EffectKind.ZoomOutIn: state.Scale *= 1 + (1 - ease) * (.4f + .45f * power); break;
+                    case EffectKind.StampImpact:
+                    {
+                        var fq=(float)Math.Clamp(q,0,1);
+                        if(fq<.38f)
+                        {
+                            var t=fq/.38f;var slam=t*t*t;
+                            state.Scale*=1f+(.75f+.35f*power)*(1f-slam);
+                            state.Angle+=-9f*(1f-slam);
+                            state.Alpha*=Math.Clamp(t*2.2f,0,1);
+                        }
+                        else
+                        {
+                            var settle=(fq-.38f)/.62f;var damp=MathF.Exp(-6f*settle);
+                            state.Scale*=1f-.08f*power*MathF.Sin(settle*MathF.PI*3f)*damp;
+                            state.X+=MathF.Sin(settle*MathF.PI*10f)*bounds.Width*.018f*power*damp;
+                            state.Y+=MathF.Cos(settle*MathF.PI*8f)*bounds.Height*.025f*power*damp;
+                        }
+                        break;
+                    }
+                    case EffectKind.SideTabSlide:
+                    {
+                        var fq=(float)Math.Clamp(q,0,1);const float c1=1.70158f,c3=c1+1f;
+                        var backOut=1f+c3*MathF.Pow(fq-1f,3)+c1*MathF.Pow(fq-1f,2);
+                        state.X-=(1f-backOut)*bounds.Width*(.9f+.25f*power);
+                        state.Alpha*=Math.Clamp(fq*2.5f,0,1);
+                        break;
+                    }
                 }
                 continue;
             }
@@ -155,6 +182,13 @@ public sealed partial class EffectScene : IDisposable
             switch (clip.Options.Kind)
             {
                 case EffectKind.Zoom: state.Scale *= 1 + .23f * power * (float)Math.Pow(Math.Sin(p * Math.PI * speed), 2); break;
+                case EffectKind.HeartbeatPulse:
+                {
+                    var cyc=(float)((p*speed)%1d);
+                    var beat=cyc<.22f?.11f*MathF.Sin(cyc/.22f*MathF.PI):cyc is >=.26f and <.52f?.17f*MathF.Sin((cyc-.26f)/.26f*MathF.PI):0f;
+                    state.Scale*=1f+beat*power;
+                    break;
+                }
                 case EffectKind.PopReturn:
                     var pop=1+(MotionDefinition.BannerPopScale((p*speed)%1)-1)*power;state.ScaleX*=(float)pop;state.ScaleY*=(float)pop;break;
                 case EffectKind.Squash:
@@ -281,7 +315,112 @@ public sealed partial class EffectScene : IDisposable
                     canvas.DrawPath(vapor,vaporPaint);
                 }
                 canvas.Restore();break;
+            case EffectKind.StampImpact:
+            {
+                var q=(float)Math.Clamp(Math.Pow(p,1/clip.Options.Speed),0,1);
+                if(q>=.34f&&q<.92f)
+                {
+                    var ring=(q-.34f)/.58f;
+                    paint.Style=SKPaintStyle.Stroke;paint.StrokeWidth=Math.Max(2,Math.Min(width,height)*.055f*power*(1f-ring*.5f));
+                    paint.Color=Tint(new SKColor(255,225,110,(byte)(220*(1f-ring)*opacity)));
+                    var pad=ring*Math.Min(width,height)*.26f*power;
+                    canvas.DrawRoundRect(SKRect.Create(-pad,-pad,width+pad*2,height+pad*2),Math.Min(width,height)*.16f+pad*.5f,Math.Min(width,height)*.16f+pad*.5f,paint);
+                }
+                break;
+            }
+            case EffectKind.HeartbeatPulse:
+            {
+                var cyc=(float)((p*clip.Options.Speed)%1d);
+                var beat=cyc<.22f?MathF.Sin(cyc/.22f*MathF.PI):cyc is >=.26f and <.52f?MathF.Sin((cyc-.26f)/.26f*MathF.PI):0f;
+                if(beat>.01f)
+                {
+                    paint.Style=SKPaintStyle.Stroke;paint.StrokeWidth=Math.Max(2.5f,height*.055f*power);
+                    paint.Color=Tint(new SKColor(255,95,122,(byte)(200*beat*opacity)));
+                    using var blur=SKMaskFilter.CreateBlur(SKBlurStyle.Normal,Math.Max(2,height*.09f*power));
+                    paint.MaskFilter=blur;canvas.DrawPath(outline,paint);paint.MaskFilter=null;
+                }
+                break;
+            }
+            case EffectKind.MarkerSwipe:
+            {
+                var ease=1f-MathF.Pow(1f-p,3f);
+                var topY=height*(.62f-.08f*Math.Clamp(power-1f,0,1.5f));var barH=Math.Max(4,height*.34f*Math.Clamp(.7f+.3f*power,.5f,1.3f));
+                var fillW=width*ease;var slant=Math.Min(width*.06f,barH*.35f);
+                using var marker=new SKPath();
+                marker.MoveTo(0,topY+barH);marker.LineTo(slant,topY);marker.LineTo(Math.Max(slant,fillW),topY);marker.LineTo(Math.Max(0,fillW-slant),topY+barH);marker.Close();
+                paint.Color=Tint(new SKColor(255,232,64,(byte)(135*opacity)));
+                canvas.DrawPath(marker,paint);
+                break;
+            }
+            case EffectKind.NeonBorderChase:
+            {
+                var phase=(float)((p*clip.Options.Speed)%1d);
+                var strokeW=Math.Max(2.5f,Math.Min(width,height)*.055f*power);
+                paint.Style=SKPaintStyle.Stroke;paint.StrokeCap=SKStrokeCap.Round;paint.StrokeJoin=SKStrokeJoin.Round;
+                const int segs=22;const float tail=.24f;
+                for(var comet=0;comet<2;comet++)
+                {
+                    var head=(phase+comet*.5f)%1f;
+                    for(var s=0;s<segs;s++)
+                    {
+                        var f0=s/(float)segs;var f1=(s+1)/(float)segs;
+                        var a0=PerimeterPoint(region,width,height,(head-tail*(1f-f0)+1f)%1f);
+                        var a1=PerimeterPoint(region,width,height,(head-tail*(1f-f1)+1f)%1f);
+                        paint.StrokeWidth=strokeW*(.35f+.65f*f1);
+                        paint.Color=Tint(new SKColor(96,245,255,(byte)(245*f1*f1*opacity)));
+                        canvas.DrawLine(a0,a1,paint);
+                    }
+                    var tip=PerimeterPoint(region,width,height,head);
+                    paint.Style=SKPaintStyle.Fill;paint.Color=SKColors.White.WithAlpha((byte)(245*opacity));
+                    canvas.DrawCircle(tip,strokeW*.65f,paint);paint.Style=SKPaintStyle.Stroke;
+                }
+                break;
+            }
+            case EffectKind.UrgencyGauge:
+            {
+                var ease=1f-MathF.Pow(1f-p,2.4f);
+                var minH=Math.Min(4f,height);var barH=Math.Clamp(height*.15f*power,minH,Math.Max(minH,height*.36f));var barY=height-barH;var rad=barH*.5f;
+                paint.Color=new SKColor(15,25,36,(byte)(175*opacity));
+                canvas.DrawRoundRect(SKRect.Create(0,barY,width,barH),rad,rad,paint);
+                var fillW=Math.Max(barH,width*ease);
+                using(var shader=SKShader.CreateLinearGradient(new(0,barY),new(width,barY),[new SKColor(255,200,87,(byte)(245*opacity)),Tint(new SKColor(255,86,108,(byte)(250*opacity)))],null,SKShaderTileMode.Clamp))
+                {paint.Shader=shader;canvas.DrawRoundRect(SKRect.Create(0,barY,Math.Min(width,fillW),barH),rad,rad,paint);paint.Shader=null;}
+                if(p<.98f){paint.Color=SKColors.White.WithAlpha((byte)(240*opacity));canvas.DrawCircle(Math.Max(rad,Math.Min(width-rad,fillW)),barY+rad,rad*.75f,paint);}
+                break;
+            }
+            case EffectKind.StarTwinkle:
+            {
+                (float X,float Y)[] stars=[(0.12f,0.22f),(0.88f,0.20f),(0.50f,0.14f),(0.20f,0.80f),(0.84f,0.78f)];
+                var maxR=Math.Max(5f,Math.Min(width,height)*.19f*power);
+                for(var i=0;i<stars.Length;i++)
+                {
+                    var local=(float)((p*clip.Options.Speed*1.4+i*.23)%1d);
+                    var bloom=MathF.Sin(local*MathF.PI);bloom*=bloom;if(bloom<.04f)continue;
+                    var sx=stars[i].X*width;var sy=stars[i].Y*height;var rad=maxR*(.35f+.65f*bloom);var inner=rad*.22f;
+                    canvas.Save();canvas.Translate(sx,sy);canvas.RotateDegrees(local*45f);
+                    using var star=new SKPath();
+                    for(var k=0;k<8;k++){var ang=k*MathF.PI/4f;var rr=k%2==0?rad:inner;var px=MathF.Cos(ang)*rr;var py=MathF.Sin(ang)*rr;if(k==0)star.MoveTo(px,py);else star.LineTo(px,py);}
+                    star.Close();
+                    paint.Color=Tint(new SKColor(255,246,196,(byte)(235*bloom*opacity)));
+                    canvas.DrawPath(star,paint);
+                    paint.Color=SKColors.White.WithAlpha((byte)(250*bloom*opacity));
+                    canvas.DrawCircle(0,0,inner*.9f,paint);
+                    canvas.Restore();
+                }
+                break;
+            }
         }
+    }
+
+    private static SKPoint PerimeterPoint(EffectRegion region,float width,float height,float t)
+    {
+        t=((t%1f)+1f)%1f;
+        if(region.Shape==RegionShape.Ellipse){var a=t*MathF.PI*2f-MathF.PI*.5f;return new(width*.5f+MathF.Cos(a)*width*.5f,height*.5f+MathF.Sin(a)*height*.5f);}
+        var perim=2f*(width+height);var d=t*perim;
+        if(d<=width)return new(d,0);d-=width;
+        if(d<=height)return new(width,d);d-=height;
+        if(d<=width)return new(width-d,height);d-=width;
+        return new(0,height-d);
     }
 
     private static void DrawDigits(SKCanvas canvas, Layer layer, EffectClip? roll, EffectClip? bounce, double time, SKPaint paint)

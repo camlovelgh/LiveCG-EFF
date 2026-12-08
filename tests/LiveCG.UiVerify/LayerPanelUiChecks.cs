@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LiveCG.App;
@@ -11,6 +12,56 @@ using LiveCG.Core;
 
 internal static class LayerPanelUiChecks
 {
+    public static void RunEditing(MainWindow window,string folder,Action<bool,string> check)
+    {
+        T C<T>(string name)=>(T)window.FindName(name);
+        void Pump()=>Dispatcher.CurrentDispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+        var path=Path.Combine(folder,"타임라인 예제.png");
+        var targetPath=Path.Combine(folder,"레이어 붙여넣기.png");
+        File.Copy(path,targetPath,true);
+        var instance=Guid.NewGuid();
+        var first=new EffectRegion{Name="가격",Bounds=new(.1,.2,.35,.2),DigitDividers=[.4],Clips=[new(){Start=0,Duration=1,AssetInstanceId=instance,Options=new(){Kind=EffectKind.Zoom}}]};
+        var second=new EffectRegion{Name="혜택",Bounds=new(.4,.5,.3,.2),Clips=[new(){Start=1,Duration=1,AssetInstanceId=instance,Options=new(){Kind=EffectKind.Ripple}}]};
+        var third=new EffectRegion{Name="안내",Bounds=new(.65,.8,.2,.1)};
+        var source=new ImageJob{SourcePath=path,Width=960,Height=540,Regions=[first,second,third]};
+        var target=new ImageJob{SourcePath=targetPath,Width=960,Height=540};
+        window.ApplyDocument(new(){Jobs=[source,target]});Pump();
+        var list=C<ListBox>("RegionList");
+        list.SelectedItems.Add(second);Pump();
+        check(list.SelectionMode==SelectionMode.Extended&&window.SelectedRegions().Count==2&&C<PreviewControl>("Preview").SelectedRegion==second,"Ctrl or Shift layer selection retains multiple rows with one active region");
+        window.HandleEditorKey(Key.G,ModifierKeys.Control,list);
+        var group=source.Regions.Single(r=>r.Role==RegionRole.Group);
+        check(first.ParentId==group.Id&&second.ParentId==group.Id&&third.ParentId is null&&group.Bounds.Width>.58,"Ctrl+G creates a padded group with only the selected layers");
+        window.HandleEditorKey(Key.C,ModifierKeys.Control,list);
+        C<ListBox>("FileList").SelectedItem=target;Pump();
+        window.HandleEditorKey(Key.V,ModifierKeys.Control,list);Pump();
+        var copiedGroup=target.Regions.Single(r=>r.Role==RegionRole.Group);
+        var copiedClips=target.Regions.SelectMany(r=>r.Clips).ToArray();
+        check(target.Regions.Count==3&&copiedGroup.Id!=group.Id&&target.Regions.Count(r=>r.ParentId==copiedGroup.Id)==2&&target.Regions.All(r=>r.DigitDividers.Count==0),"selected group pastes into an empty image with remapped child IDs and fresh digit detection");
+        check(copiedClips.Length==2&&copiedClips.All(c=>c.AssetInstanceId!=instance)&&copiedClips[0].AssetInstanceId==copiedClips[1].AssetInstanceId,"cross-image layer copy preserves effect instances without reusing identities");
+        window.HandleEditorKey(Key.G,ModifierKeys.Control|ModifierKeys.Shift,list);Pump();
+        check(target.Regions.Count==2&&target.Regions.All(r=>r.ParentId is null&&r.Role==RegionRole.Object)&&window.SelectedRegions().Count==2,"Ctrl+Shift+G ungroups the children and retains their selection");
+        list.SelectedItem=target.Regions[0];Pump();
+        var clip=target.Regions[0].Clips[0];
+        C<ComboBox>("QuickStrengthBox").SelectedIndex=ProductInfo.StrengthIndex(StrengthLevel.VeryStrong);
+        C<ComboBox>("QuickSpeedBox").Text="1.5";
+        C<ComboBox>("QuickSpeedBox").RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+        C<CheckBox>("QuickLoopCheck").IsChecked=true;Pump();
+        check(clip.Options.Strength==StrengthLevel.VeryStrong&&clip.Options.Speed==1.5&&clip.Loop&&C<ComboBox>("StrengthBox").SelectedIndex==ProductInfo.StrengthIndex(StrengthLevel.VeryStrong),"quick controls update the selected clip and synchronize detailed properties");
+        var popup=C<Popup>("AreaDetailsPopup");var details=C<StackPanel>("SoftDetailsPanel");
+        var pin=details.Children.OfType<CheckBox>().First(c=>Equals(c.Content,"세부 설정 창 고정"));
+        pin.IsChecked=true;check(popup.StaysOpen,"pin keeps the area settings popup open");
+        pin.IsChecked=false;check(!popup.StaysOpen,"unpin restores ordinary popup dismissal");
+        window.SetLayerPanelSize(320,400);
+        var splitter=C<GridSplitter>("LayerHeightSplitter");
+        splitter.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=Control.MouseDoubleClickEvent});Pump();
+        check(window.PreferredLayerHeight==240&&window.PreferredRightWidth==400,"layer divider double-click resets only its own dimension");
+        var width=window.SoftValues["Width"];var before=target.Regions[0].Softness.Width;
+        width.BeginEdit();width.EditValue(before+10);width.EndEdit(true);
+        window.HandleEditorKey(Key.Z,ModifierKeys.Control,list);Pump();
+        check(C<PreviewControl>("Preview").SelectedRegion?.Softness.Width==before,"continuous softness changes undo as a single edit");
+    }
+
     public static void Run(MainWindow window,string folder,Action<bool,string> check)
     {
         object? Call(string name,params object?[] args){var method=typeof(MainWindow).GetMethod(name,BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public)!;return method.Invoke(window,method.GetParameters().Select((p,i)=>i<args.Length?args[i]:p.DefaultValue).ToArray());}

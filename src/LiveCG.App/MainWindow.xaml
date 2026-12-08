@@ -167,15 +167,15 @@
    <Grid x:Name="EffectsHost" Grid.Column="4" Grid.RowSpan="3">
 <Border x:Name="EffectsPanel" Background="{StaticResource PanelBrush}" CornerRadius="8" Padding="10">
  <Grid x:Name="PropertiesLayout" SizeChanged="PropertiesLayoutChanged">
-  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition x:Name="LayerPanelRow" Height="240" MinHeight="110"/><RowDefinition Height="6"/><RowDefinition Height="*" MinHeight="200"/></Grid.RowDefinitions>
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition x:Name="LayerPanelRow" Height="240" MinHeight="110"/><RowDefinition Height="6"/><RowDefinition Height="*" MinHeight="160"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <StackPanel Grid.Row="0"><WrapPanel><TextBlock Text="03  레이어 / 효과 속성" FontWeight="Bold" FontSize="14"/><Button Content="창 분리" Click="DetachEffects" Padding="7,4"/></WrapPanel><TextBlock x:Name="ContextPathText" Text="영역이나 클립을 선택하세요" Foreground="#7FE9C5" Margin="3,4" TextTrimming="CharacterEllipsis"/>
    <TextBox x:Name="RegionNameBox" Visibility="Collapsed" LostFocus="RegionPropertiesChanged"/><CheckBox x:Name="RegionLockCheck" Visibility="Collapsed" Checked="RegionPropertiesChanged" Unchecked="RegionPropertiesChanged"/>
   </StackPanel>
   <Border Grid.Row="1" x:Name="LayerListPanel" BorderBrush="#3A5667" BorderThickness="1" Background="#111E29" CornerRadius="4" Padding="3">
    <DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="3,1"><TextBlock Text="레이어" FontWeight="Bold"/><TextBlock x:Name="LayerCountText" HorizontalAlignment="Right" Foreground="#9BB5C6"/></DockPanel>
-    <WrapPanel DockPanel.Dock="Bottom"><Button Content="영역 복제" Click="DuplicateRegion" Padding="6,3"/><Button Content="영역 삭제" Click="DeleteRegion" Padding="6,3"/><Button Content="일괄 적용" Click="ApplyRegions" Padding="6,3"/><TextBlock Text="↕ 행 드래그" Foreground="#8EA9BA" FontSize="10" Margin="5"/></WrapPanel>
-    <ListBox x:Name="RegionList" SelectionChanged="RegionSelectionChanged" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AllowDrop="True" PreviewMouseLeftButtonDown="LayerPointerDown" PreviewMouseMove="LayerPointerMove" DragOver="LayerDragOver" Drop="LayerDrop" PreviewKeyDown="LayerListKeyDown">
+    <WrapPanel DockPanel.Dock="Bottom"><Button Content="영역 복제" Click="DuplicateRegion" Padding="5,3"/><Button Content="영역 삭제" Click="DeleteRegion" Padding="5,3"/><Button x:Name="CopyLayersButton" Content="레이어 복사" Click="CopyLayersClick" Padding="5,3" ToolTip="선택한 레이어들(Ctrl/Shift 다중 선택 가능)과 효과를 복사합니다."/><Button x:Name="PasteLayersButton" Content="붙여넣기" Click="PasteLayersClick" Padding="5,3" ToolTip="복사한 레이어·효과를 현재 이미지에 추가합니다."/><Button x:Name="GroupLayersButton" Content="그룹 묶기" Click="GroupLayersClick" Padding="5,3" ToolTip="Ctrl/Shift로 선택한 2개 이상의 레이어를 하나의 그룹으로 묶습니다 (Ctrl+G)"/><Button Content="일괄 적용" Click="ApplyRegions" Padding="5,3" ToolTip="현재 이미지의 전체 레이어·타임라인을 1번 창에서 함께 선택한 파일들에 일괄 적용합니다."/><TextBlock Text="↕ 드래그 · Ctrl다중선택" Foreground="#8EA9BA" FontSize="10" Margin="4,3"/></WrapPanel>
+    <ListBox x:Name="RegionList" SelectionMode="Extended" SelectionChanged="RegionSelectionChanged" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AllowDrop="True" PreviewMouseLeftButtonDown="LayerPointerDown" PreviewMouseMove="LayerPointerMove" DragOver="LayerDragOver" Drop="LayerDrop" PreviewKeyDown="LayerListKeyDown">
      <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Setter Property="ToolTip" Value="{Binding Label}"/></Style></ListBox.ItemContainerStyle>
      <ListBox.ItemTemplate><DataTemplate><Border BorderBrush="#263D4C" BorderThickness="0,0,0,1" Padding="1" Height="40">
       <Grid Margin="{Binding Converter={StaticResource LayerRowInfo},ConverterParameter=indent}"><Grid.ColumnDefinitions><ColumnDefinition Width="17"/><ColumnDefinition Width="24"/><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/><ColumnDefinition Width="25"/></Grid.ColumnDefinitions>
@@ -189,7 +189,7 @@
     </ListBox>
    </DockPanel>
   </Border>
-  <GridSplitter x:Name="LayerHeightSplitter" Style="{StaticResource PaneSplitterStyle}" Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" DragStarted="PanelResizeStarted" DragCompleted="LayerHeightChanged" ToolTip="레이어 목록 높이 조절"/>
+  <GridSplitter x:Name="LayerHeightSplitter" Style="{StaticResource PaneSplitterStyle}" Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" DragStarted="PanelResizeStarted" DragCompleted="LayerHeightChanged" MouseDoubleClick="LayerSplitterDoubleClick" ToolTip="드래그하여 레이어 목록 높이 조절 · 더블클릭 시 기본 높이 복원"/>
   <TabControl Grid.Row="3" x:Name="EffectsTabs" Background="#14202D" BorderBrush="#354A5C" Foreground="#DFE7EE" Padding="3" SelectionChanged="PropertyTabChanged">
    <TabControl.ItemsPanel>
     <ItemsPanelTemplate>
@@ -223,7 +223,12 @@
       <ListBox x:Name="BundledPresets" Background="Transparent" ScrollViewer.VerticalScrollBarVisibility="Disabled" SelectionChanged="BundledPresetSelectionChanged"><ListBox.ItemTemplate><DataTemplate>
        <Border BorderBrush="#263D4C" BorderThickness="0,0,0,1" Padding="4,4,4,5" Background="Transparent"
                MouseLeftButtonDown="ApplyAssetClicked" ContextMenuOpening="OpenAssetFavoriteMenu" Tag="Bundled"><Border.ContextMenu><ContextMenu/></Border.ContextMenu>
-        <StackPanel>
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+         <Border Width="104" Height="58" BorderThickness="1" BorderBrush="#2D4A5E" CornerRadius="4" ClipToBounds="True" VerticalAlignment="Center">
+          <local:AssetPreview Asset="{Binding}" Width="102" Height="56" ToolTip="마우스를 올려 프리셋을 미리 봅니다."/>
+         </Border>
+        <StackPanel Grid.Column="1" Margin="6,0,0,0">
          <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
          <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="#9AB7C7" FontSize="10"/>
          <WrapPanel>
@@ -231,6 +236,7 @@
           <Button Content="클립 교체" Tag="{Binding}" Click="ReplaceBundledPreset" ToolTip="선택한 클립을 같은 시작 위치에서 이 프리셋으로 바꿉니다."/>
          </WrapPanel>
         </StackPanel>
+        </Grid>
        </Border>
       </DataTemplate></ListBox.ItemTemplate></ListBox>
      </StackPanel></ScrollViewer>
@@ -242,7 +248,8 @@
      <Expander x:Name="ClipBasicSection" Header="기본 · 강도 / 속도" IsExpanded="True" Foreground="#BFE5D7" Margin="3,6">
       <StackPanel><CheckBox x:Name="ClipEnabledCheck" Content="선택 효과 사용" IsChecked="True" Checked="ClipOptionsChanged" Unchecked="ClipOptionsChanged"/>
        <UniformGrid Columns="2"><StackPanel><TextBlock Text="강도"/><ComboBox x:Name="StrengthBox" SelectionChanged="ClipComboChanged"/></StackPanel><StackPanel><TextBlock Text="속도"/><ComboBox x:Name="EffectSpeedBox" IsEditable="True" LostFocus="ClipOptionsChanged" SelectionChanged="ClipComboChanged"/></StackPanel></UniformGrid>
-       <WrapPanel><Button Content="여행 경로 편집" Click="OpenTravelRoute"/><Button Content="숫자 칸 편집" Click="EditDigitCells"/><Button Content="효과 복제" Click="DuplicateClip"/><Button Content="효과 삭제" Click="DeleteClip"/></WrapPanel>
+       <TextBlock Text="미세 강도 (%)" Margin="3,4,3,0"/><TextBox x:Name="StrengthScaleBox" Text="100" ToolTip="20~250% · 100%는 현재 강도 단계의 기본값" LostFocus="ClipOptionsChanged"/>
+       <WrapPanel><Button x:Name="TravelRouteButton" Content="여행 경로 편집" Click="OpenTravelRoute"/><Button x:Name="DigitCellButton" Content="숫자 칸 편집" Click="EditDigitCells"/><Button Content="효과 복제" Click="DuplicateClip"/><Button Content="효과 삭제" Click="DeleteClip"/></WrapPanel>
       </StackPanel>
      </Expander>
      <Expander x:Name="ClipTimingSection" Header="시간 · 반복 / 구간" Foreground="#B6CFE7" Margin="3,6">
@@ -294,6 +301,7 @@
     <TabControl x:Name="GroupMaskTabs" Background="#14202D" Foreground="#DFE7EE" BorderBrush="#354A5C" Margin="0,6,0,0">
      <TabItem Header="그룹 구조"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
       <TextBlock x:Name="GroupRelationText" TextWrapping="Wrap" Foreground="#7BEAC4" Margin="4,8"/>
+      <WrapPanel><Button Content="선택 레이어 그룹 묶기" Click="GroupLayersClick" ToolTip="Ctrl/Shift로 선택한 2개 이상의 레이어를 새 그룹으로 묶습니다 (Ctrl+G)"/><Button Content="그룹 해제" Click="UngroupLayersClick" ToolTip="선택한 그룹의 하위 영역들을 개별 레이어로 풀어냅니다."/></WrapPanel>
       <Button Content="이 영역을 그룹으로" Click="MakeSelectedGroup"/>
       <TextBlock Text="연결할 그룹" Margin="4,9,4,2"/><ComboBox x:Name="ParentGroupBox"/>
       <WrapPanel><Button Content="그룹에 연결" Click="AttachSelectedGroup"/><Button Content="그룹에서 분리" Click="UnlinkSelectedGroup"/></WrapPanel>
@@ -327,6 +335,16 @@
     </TabControl>
    </TabItem>
   </TabControl>
+  <Border x:Name="QuickClipBar" Grid.Row="4" Background="#12212E" BorderBrush="#355568" BorderThickness="1" CornerRadius="5" Padding="6,4" Margin="0,5,0,0">
+   <StackPanel>
+    <DockPanel Margin="0,0,0,3"><Button DockPanel.Dock="Right" Content="세부 속성 ▸" Click="OpenClipPropertiesTab" Padding="6,2" FontSize="10" Margin="4,0,0,0"/><TextBlock x:Name="QuickClipTitle" Text="빠른 조정 · 효과를 선택하세요" Foreground="#7FE9C5" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></DockPanel>
+    <WrapPanel VerticalAlignment="Center">
+     <TextBlock Text="강도" Foreground="#9AB7C7" FontSize="10" Margin="2,0,3,0"/><ComboBox x:Name="QuickStrengthBox" Width="68" Height="24" Padding="4,1" FontSize="11" SelectionChanged="QuickStrengthChanged"/>
+     <TextBlock Text="속도" Foreground="#9AB7C7" FontSize="10" Margin="5,0,3,0"/><ComboBox x:Name="QuickSpeedBox" Width="58" Height="24" Padding="4,1" FontSize="11" IsEditable="True" LostFocus="QuickSpeedEdited" SelectionChanged="QuickSpeedChanged"/>
+     <CheckBox x:Name="QuickLoopCheck" Content="반복" FontSize="11" Margin="6,0,0,0" Checked="QuickLoopChanged" Unchecked="QuickLoopChanged"/>
+    </WrapPanel>
+   </StackPanel>
+  </Border>
  </Grid>
 </Border>
    </Grid>
