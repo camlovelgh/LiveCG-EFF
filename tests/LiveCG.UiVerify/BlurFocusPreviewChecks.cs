@@ -30,6 +30,10 @@ internal static class BlurFocusPreviewChecks
         var previewType = preview.GetType();
         var active = previewType.GetProperty("Active")!;
         var controls = Descendants(window).ToArray();
+        var steps = (List<BlurFocusStep>)type.GetField("_steps", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
+        var element=(FrameworkElement)preview;
+        element.Measure(new Size(160,100));element.Arrange(new Rect(0,0,160,100));
+        object? Placement(string method, params object[] args) => previewType.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(preview, args);
         void Click(string label) => controls.OfType<Button>().Single(b => Equals(b.Content, label))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         SKColor Pixel(int x, int y)
@@ -44,6 +48,16 @@ internal static class BlurFocusPreviewChecks
         }
         try
         {
+            var cleanJob=job.Snapshot();cleanJob.BlurFocus=null;
+            var newWindow=(Window)Activator.CreateInstance(type,cleanJob,bg.Id,30)!;
+            try
+            {
+                var initial=Descendants(newWindow).ToArray();
+                check(initial.OfType<ComboBox>().Single(box=>box.Name=="FocusPlaybackMode").SelectedItem as string=="일반 타임라인 재생" &&
+                    initial.OfType<CheckBox>().Single(box=>Equals(box.Content,"교체 이미지를 강조 영역에 맞춤")).IsChecked==true,
+                    "new focus settings default to ordinary timeline playback and automatic graphic matching");
+            }
+            finally{newWindow.Close();}
             check((bool)previewType.GetProperty("IsClean")!.GetValue(preview)!, "dialog starts on the clean original");
             Click("다음 →");
             check(Equals(active.GetValue(preview), first.Id), "next starts the first emphasis");
@@ -53,20 +67,29 @@ internal static class BlurFocusPreviewChecks
             check(number.Text == "8" && Pixel(52, 24).Red is > 50 and < 210, "blur slider immediately changes rendered pixels and numeric input");
             number.Text = "0";
             check(Pixel(52, 24).Red == image.GetPixel(52, 24).Red, "precise blur input immediately clears blur");
-            var strength = (ComboBox)type.GetField("_strength", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
-            strength.SelectedIndex = 4;
-            check(Pixel(17, 50).Red > 240 && Pixel(17, 50).Green < 15, "strength change immediately enlarges selected pixels");
-            var steps = (List<BlurFocusStep>)type.GetField("_steps", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
-            var custom=controls.OfType<CheckBox>().Single(box=>Equals(box.Content,"확대량 직접 조절"));
-            var border=controls.OfType<CheckBox>().Single(box=>Equals(box.Content,"강조 영역 테두리"));
-            custom.IsChecked=true;
-            border.IsChecked=true;
-            var top=Pixel(82,1);
-            check(steps[0].FitPercent==100&&top.Red>240&&top.Green>240&&top.Blue>240&&Pixel(80,50)==SKColors.Red,"screen fit centers the original aspect and draws a visible stroke at the output boundary");
+            Click("강조 배치 편집");
+            var original=steps[0].TargetBounds(first.Bounds,160,100);
+            var center=new SKPoint((float)(original.X+original.Width/2),(float)(original.Y+original.Height/2));
+            var grabbedHighlight=Equals(Placement("BeginPlacement",center,false),true);
+            Placement("MovePlacement",new SKPoint(center.X+.25f,center.Y+.1f));Placement("EndPlacement");
+            var highlight=steps[0].Placement!;
+            check(grabbedHighlight&&Math.Abs(highlight.X-original.X-.25)<.001&&Math.Abs(highlight.Y-original.Y-.1)<.001&&Pixel(74,60)==SKColors.Red,
+                "dragging the original highlight changes its final preview and saved position");
+            var edge=new SKPoint((float)highlight.X,(float)(highlight.Y+highlight.Height/2));
+            var gotEdge=Equals(Placement("BeginPlacement",edge,true),true);
+            Placement("MovePlacement",new SKPoint(edge.X+.07f,edge.Y));Placement("EndPlacement");
+            check(gotEdge&&steps[0].Placement==highlight&&steps[0].Crop is {Left:>.3,Right:0}&&Pixel(60,60)!=SKColors.Red&&Pixel(74,60)==SKColors.Red,
+                "Alt-dragging a highlight edge crops it without changing placement or stretching pixels");
+            var corner=new SKPoint((float)(highlight.X+highlight.Width),(float)(highlight.Y+highlight.Height));
+            var cornerHit=Equals(Placement("BeginPlacement",corner,false),true);
+            Placement("MovePlacement",new SKPoint(corner.X+.07f,corner.Y+.09f));Placement("EndPlacement");
+            check(cornerHit&&steps[0].Placement!.Width>highlight.Width&&Math.Abs(steps[0].Placement!.Width/steps[0].Placement!.Height-highlight.Width/highlight.Height)<.001,
+                "dragging a highlight corner scales it proportionally after cropping");
+            steps[0]=steps[0] with{Placement=null,Crop=null};
+            type.GetMethod("Refresh",BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window,[0]);
+            Click("재생 화면");
             controls.OfType<Slider>().Single(slider=>slider.Maximum==300).Value=15;
             check((int)type.GetField("_transitionFrames",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)! == 15,"transition slider stores an exact frame count");
-            border.IsChecked=false;
-            custom.IsChecked=false;
             Click("다음 →");
             check(Equals(active.GetValue(preview), second.Id), "next previews the second area");
             Click("← 이전");
@@ -114,24 +137,34 @@ internal static class BlurFocusPreviewChecks
             scrub.Invoke(preview, [first.Id, .5, 1d]);
             check(Pixel(120, 82) == SKColors.Magenta, "replacement reaches full opacity and size when enlargement ends");
 
-            var element = (FrameworkElement)preview;
-            element.Measure(new Size(160, 100));
-            element.Arrange(new Rect(0, 0, 160, 100));
-            previewType.GetProperty("EditPlacement")!.SetValue(preview, true);
-            object? Placement(string method, params object[] args) => previewType.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(preview, args);
-            var grabbed = Equals(Placement("BeginPlacement", new SKPoint(.75f, .825f)), true);
+            Click("교체 배치 편집");
+            var grabbed = Equals(Placement("BeginPlacement", new SKPoint(.75f, .825f),false), true);
             Placement("MovePlacement", new SKPoint(.65f, .725f));
             Placement("EndPlacement");
             var moved = steps[0].Graphic!.Bounds;
             check(grabbed && Math.Abs(moved.X - .55) < .001 && Math.Abs(moved.Y - .65) < .001 && moved.Width == originalBounds.Width,
                 "dragging the replacement on the canvas updates its saved position");
-            var corner = new SKPoint((float)(moved.X + moved.Width), (float)(moved.Y + moved.Height));
-            var cornerGrabbed = Equals(Placement("BeginPlacement", corner), true);
-            Placement("MovePlacement", new SKPoint(corner.X + .1f, corner.Y + .075f));
+            var graphicCorner = new SKPoint((float)(moved.X + moved.Width), (float)(moved.Y + moved.Height));
+            var graphicCornerGrabbed = Equals(Placement("BeginPlacement", graphicCorner,false), true);
+            Placement("MovePlacement", new SKPoint(graphicCorner.X + .1f, graphicCorner.Y + .075f));
             Placement("EndPlacement");
             var resized = steps[0].Graphic!.Bounds;
-            check(cornerGrabbed && Math.Abs(resized.Width - .30) < .001 && Math.Abs(resized.Height - .225) < .001,
+            check(graphicCornerGrabbed && Math.Abs(resized.Width - .30) < .001 && Math.Abs(resized.Height - .225) < .001,
                 "dragging a corner resizes the replacement proportionally");
+            var graphicEdge=new SKPoint((float)resized.X,(float)(resized.Y+resized.Height/2));
+            var graphicCropped=Equals(Placement("BeginPlacement",graphicEdge,true),true);
+            Placement("MovePlacement",new SKPoint(graphicEdge.X+.05f,graphicEdge.Y));Placement("EndPlacement");
+            check(graphicCropped&&steps[0].Graphic!.Bounds==resized&&steps[0].Graphic!.Crop is {Left:>.1},"Alt-drag also crops the replacement without resizing it");
+            controls.OfType<CheckBox>().Single(box=>Equals(box.Content,"교체 이미지를 강조 영역에 맞춤")).IsChecked=true;
+            var saved=steps[0];
+            var target=saved.HighlightFrame(first.Bounds,160,100);
+            check(saved.Graphic!.FollowFocus&&saved.GraphicFrame(target).Visible==target.Visible&&Pixel(34,50)==SKColors.Magenta,
+                "automatic matching fills the exact highlight frame in the preview");
+            var match=target.Visible;
+            var matchedEdge=new SKPoint((float)(match.X+match.Width),(float)(match.Y+match.Height/2));
+            var grabbedMatch=Equals(Placement("BeginPlacement",matchedEdge,true),true);
+            Placement("MovePlacement",new SKPoint(matchedEdge.X-.04f,matchedEdge.Y));Placement("EndPlacement");
+            check(grabbedMatch&&steps[0].Graphic is {FollowFocus:false,Crop.Right:>0},"editing the matched replacement switches to a manual crop");
         }
         finally { window.Close(); }
     }

@@ -33,7 +33,7 @@ internal static class BlurFocusChecks
             Playback = PlaybackSections.NewDefault(), Regions = [background, first, second, third],
             BlurFocus = new()
             {
-                BackgroundId = background.Id, BlurPixels = 8, Seconds = 1,
+                BackgroundId = background.Id, BlurPixels = 8, Seconds = 1, PlayTimelineBeforeFocus = false,
                 Steps = [new(first.Id, StrengthLevel.VeryStrong), new(second.Id, StrengthLevel.VeryStrong), new(third.Id)]
             }
         };
@@ -63,15 +63,15 @@ internal static class BlurFocusChecks
             graphicBitmap.Erase(color);
             using var graphicImage=SKImage.FromBitmap(graphicBitmap);
             using var png=graphicImage.Encode(SKEncodedImageFormat.Png,100);
-            return new("외부 이미지.png", Convert.ToBase64String(png.ToArray()), new(.75,.75,.20,.2));
+            return new("외부 이미지.png", Convert.ToBase64String(png.ToArray()), new(.75,.75,.20,.2)){Crop=new(.25,0,.25,0)};
         }
         var forwardSlots=BlurFocus.AssignSlots(job.BlurFocus!.Steps);
         var enhanced=restored.Snapshot();
         var enhancedFolder=Directory.CreateDirectory(Path.Combine(fixture,"advanced")).FullName;
         enhanced.SourcePath=Path.Combine(enhancedFolder,"강조 교체.png");
         File.Copy(source,enhanced.SourcePath);
-        enhanced.BlurFocus=restored.BlurFocus! with { Seconds=1.4,Steps=[forwardSlots[2] with {FitPercent=100,Stroke=new(4,"#FFFF00")},
-            forwardSlots[0] with{Graphic=Graphic(SKColors.Cyan)},forwardSlots[1]] };
+        enhanced.BlurFocus=restored.BlurFocus! with { Seconds=1.4,Steps=[forwardSlots[2] with {FitPercent=100,Stroke=new(4,"#FFFF00"),Crop=new(.2,0,0,0)},
+            forwardSlots[0] with{Graphic=Graphic(SKColors.Cyan)},forwardSlots[1] with{Graphic=Graphic(SKColors.Magenta) with{FollowFocus=true,Crop=null}}] };
         if(enhanced.BlurFocus.Steps.Select(step=>step.DirectSlot).SequenceEqual(new int?[]{3,1,2})==false)
             throw new InvalidDataException("Direct slots changed after sorting.");
         var enhancedProject=Path.Combine(enhancedFolder,"교체.livecg.json");
@@ -91,6 +91,12 @@ internal static class BlurFocusChecks
         var target=step.TargetBounds(original,160,100);
         if(Math.Abs(target.Y-.02)>1e-8||Math.Abs(target.Height-.96)>1e-8||Math.Abs(target.Width/target.Height-original.Width/original.Height)>1e-8)
             throw new InvalidDataException("The full-screen fit distorts the region or clips its stroke.");
+        var cropped=step.HighlightFrame(original,160,100);
+        var graphicStep=step with{Graphic=focus.Steps[1].Graphic! with{FollowFocus=true}};
+        var matched=graphicStep.GraphicFrame(cropped);
+        if(matched.Visible!=cropped.Visible||!BlurFocus.Inside(matched.Visible,matched.Bounds)||
+            Math.Abs(matched.Bounds.Width/matched.Bounds.Height-1)>.00001||focus.Steps[1].Graphic?.Crop is not {Left:.25})
+            throw new InvalidDataException("The saved crops or the aspect-preserving automatic graphic match are invalid.");
         enhanced.BlurFocus=focus with{TransitionFrames=42};
         if(enhanced.BlurFocus.FramesAt(24)!=42||enhanced.BlurFocus.FramesAt(60)!=42)
             throw new InvalidDataException("Authored transition frame count changes when switching FPS.");

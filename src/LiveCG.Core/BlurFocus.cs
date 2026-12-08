@@ -8,6 +8,8 @@ public sealed record BlurFocusGraphic(string Name, string Png, NormalizedRect Bo
     public const int MaxBytes = 2 * 1024 * 1024;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     public bool FollowFocus { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public BlurFocusCrop? Crop { get; init; }
 
     public byte[] Decode()
     {
@@ -28,9 +30,38 @@ public sealed record BlurFocusGraphic(string Name, string Png, NormalizedRect Bo
 
     public void Validate()
     {
-        if(string.IsNullOrWhiteSpace(Name)||Name.Length>260||Bounds is null||Bounds!=Bounds.Clamp())
+        if(string.IsNullOrWhiteSpace(Name)||Name.Length>260||!BlurFocusFrame.ValidBounds(Bounds)||Crop is { IsValid:false })
             throw new InvalidDataException("강조 교체 이미지의 위치와 크기를 확인하세요.");
         Decode();
+    }
+}
+
+public sealed record BlurFocusCrop(double Left, double Top, double Right, double Bottom)
+{
+    [JsonIgnore]
+    public bool IsValid => Left>=0&&Top>=0&&Right>=0&&Bottom>=0&&Left+Right<=.999999&&Top+Bottom<=.999999;
+
+    public NormalizedRect Apply(NormalizedRect bounds) => new(bounds.X+bounds.Width*Left,bounds.Y+bounds.Height*Top,
+        bounds.Width*(1-Left-Right),bounds.Height*(1-Top-Bottom));
+
+    public static BlurFocusCrop? FromBounds(NormalizedRect full,NormalizedRect visible)
+    {
+        static double Part(double amount,double length)=>Math.Clamp(amount/length,0,1);
+        var result=new BlurFocusCrop(Part(visible.X-full.X,full.Width),Part(visible.Y-full.Y,full.Height),
+            Part((full.X+full.Width)-(visible.X+visible.Width),full.Width),Part((full.Y+full.Height)-(visible.Y+visible.Height),full.Height));
+        return result.Left+result.Top+result.Right+result.Bottom<1e-10?null:result;
+    }
+}
+
+public readonly record struct BlurFocusFrame(NormalizedRect Bounds, NormalizedRect Visible)
+{
+    public static bool ValidBounds(NormalizedRect? bounds) => bounds is { Width:>=.000001 and <=100000,Height:>=.000001 and <=100000 }
+        && Math.Abs(bounds.X)<=100000&&Math.Abs(bounds.Y)<=100000;
+
+    public BlurFocusFrame At(NormalizedRect visible)
+    {
+        var scale=visible.Width/Visible.Width;
+        return new(new(visible.X+(Bounds.X-Visible.X)*scale,visible.Y+(Bounds.Y-Visible.Y)*scale,Bounds.Width*scale,Bounds.Height*scale),visible);
     }
 }
 
@@ -48,6 +79,10 @@ public sealed record BlurFocusStep(Guid RegionId, StrengthLevel Strength = Stren
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public int? FitPercent { get; init; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public NormalizedRect? Placement { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public BlurFocusCrop? Crop { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public BlurFocusStroke? Stroke { get; init; }
     [JsonIgnore]
     public double Scale => Strength switch
@@ -58,6 +93,7 @@ public sealed record BlurFocusStep(Guid RegionId, StrengthLevel Strength = Stren
 
     public NormalizedRect TargetBounds(NormalizedRect bounds, int width, int height)
     {
+        if(Placement is { } manual)return manual;
         var cx=bounds.X+bounds.Width/2;var cy=bounds.Y+bounds.Height/2;
         var scale=Scale;
         if(FitPercent is { } percent)
@@ -71,15 +107,23 @@ public sealed record BlurFocusStep(Guid RegionId, StrengthLevel Strength = Stren
         return new(cx-bounds.Width*scale/2,cy-bounds.Height*scale/2,bounds.Width*scale,bounds.Height*scale);
     }
 
-    public NormalizedRect GraphicTargetBounds(NormalizedRect target)
+    public BlurFocusFrame HighlightFrame(NormalizedRect original,int width,int height)
+    {
+        var bounds=TargetBounds(original,width,height);
+        return new(bounds,Crop?.Apply(bounds)??bounds);
+    }
+
+    public BlurFocusFrame GraphicFrame(BlurFocusFrame target)
     {
         var graphic=Graphic!;
-        if(!graphic.FollowFocus)return graphic.Bounds;
-        var aspect=graphic.Bounds;
-        var factor=Math.Min(Math.Min(1,target.Width)/aspect.Width,Math.Min(1,target.Height)/aspect.Height);
-        var width=aspect.Width*factor;var height=aspect.Height*factor;
-        return new(Math.Clamp(target.X+(target.Width-width)/2,0,Math.Max(0,1-width)),
-            Math.Clamp(target.Y+(target.Height-height)/2,0,Math.Max(0,1-height)),width,height);
+        var visible=graphic.Crop?.Apply(graphic.Bounds)??graphic.Bounds;
+        var frame=new BlurFocusFrame(graphic.Bounds,visible);
+        if(!graphic.FollowFocus)return frame;
+        var match=target.Visible;
+        var scale=Math.Max(match.Width/visible.Width,match.Height/visible.Height);
+        var width=visible.Width*scale;var height=visible.Height*scale;
+        var cover=new NormalizedRect(match.X+(match.Width-width)/2,match.Y+(match.Height-height)/2,width,height);
+        return new(frame.At(cover).Bounds,match);
     }
 
     public static NormalizedRect GraphicStartBounds(NormalizedRect original, NormalizedRect target, NormalizedRect end)
@@ -102,7 +146,7 @@ public sealed record BlurFocus
     public bool WholeFrame { get; init; }
     public Guid BackgroundId { get; init; }
     public double BlurPixels { get; set; } = 12;
-    public bool PlayTimelineBeforeFocus { get; init; }
+    public bool PlayTimelineBeforeFocus { get; init; } = true;
     public double Seconds { get; set; } = DefaultSeconds;
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public int? TransitionFrames { get; init; }
@@ -116,7 +160,8 @@ public sealed record BlurFocus
         if ((!WholeFrame && BackgroundId == Guid.Empty) || !double.IsFinite(BlurPixels) || BlurPixels is < 0 or > 64 ||
             !double.IsFinite(Seconds) || Seconds is < .1 or > 5 || TransitionFrames is <1 or >MaxTransitionFrames || Steps is null || Steps.Count > 100 ||
             Steps.Any(step => step is null || step.RegionId == BackgroundId || !Enum.IsDefined(step.Strength) || step.DirectSlot is <0 or >DirectSlotCount ||
-                step.FitPercent is <0 or >100 || step.Stroke is { } stroke && (!double.IsFinite(stroke.Width) || stroke.Width is <1 or >BlurFocusStroke.MaxWidth || !SKColor.TryParse(stroke.Color,out _))) ||
+                step.FitPercent is <0 or >100 || step.Placement is { } placement&&!BlurFocusFrame.ValidBounds(placement) || step.Crop is { IsValid:false } ||
+                step.Stroke is { } stroke && (!double.IsFinite(stroke.Width) || stroke.Width is <1 or >BlurFocusStroke.MaxWidth || !SKColor.TryParse(stroke.Color,out _))) ||
             Steps.Select(step => step.RegionId).Distinct().Count() != Steps.Count ||
             Steps.Where(step=>step.DirectSlot>0).GroupBy(step=>step.DirectSlot).Any(group=>group.Count()>1))
             throw new InvalidDataException("순차 블러 강조 설정을 확인하세요.");

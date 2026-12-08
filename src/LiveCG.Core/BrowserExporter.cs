@@ -70,14 +70,16 @@ public sealed class BrowserExporter
         foreach(var step in settings.Steps)
         {
             var original=regions.First(region=>region.Id==step.RegionId).Bounds;
-            var target=step.TargetBounds(original,width,height);
+            var target=step.HighlightFrame(original,width,height);
             object? graphic=null;
             if(step.Graphic is { } replacement)
             {
                 var name="focus-"+step.RegionId.ToString("N")+".png";
                 await File.WriteAllBytesAsync(Path.Combine(directory,"assets",name),replacement.Decode(),token);
-                var end=step.GraphicTargetBounds(target);
-                graphic=new { Image="assets/"+name,Bounds=end,StartBounds=BlurFocusStep.GraphicStartBounds(original,target,end) };
+                var end=step.GraphicFrame(target);
+                var start=end.At(BlurFocusStep.GraphicStartBounds(original,target.Bounds,end.Visible));
+                graphic=new { Image="assets/"+name,end.Bounds,StartBounds=start.Bounds,Clip=end.Visible==end.Bounds?null:end.Visible,
+                    StartClip=start.Visible==start.Bounds?null:start.Visible };
             }
             object? outline=null;
             if(step.Stroke is { } stroke)
@@ -85,7 +87,7 @@ public sealed class BrowserExporter
                 var color=SKColor.Parse(stroke.Color);
                 outline=new {stroke.Width,Color=$"#{color.Red:X2}{color.Green:X2}{color.Blue:X2}{color.Alpha:X2}"};
             }
-            steps.Add(new {step.RegionId,step.DirectSlot,Target=target,Stroke=outline,Graphic=graphic});
+            steps.Add(new {step.RegionId,step.DirectSlot,Target=target.Bounds,Clip=target.Visible==target.Bounds?null:target.Visible,Stroke=outline,Graphic=graphic});
         }
         return new {settings.WholeFrame,settings.BackgroundId,settings.BlurPixels,TransitionFrames=settings.FramesAt(fps),
             settings.PlayTimelineBeforeFocus,Steps=steps};

@@ -215,6 +215,9 @@ async function verifyBlurFocus(){
         const directKeys=Array.from({length:9},(_,i)=>'direct.'+(i+1));
         check(!hotkeys.includes('livecg.focus.reverse')&&directKeys.every(action=>hotkeys.includes('livecg.focus.'+action)), 'only the dedicated reverse hotkey was removed');
         await key('F10');await ready(s=>settled(2,s));
+        const matched=await pixels();
+        check(matched(80,50)[0]>225&&matched(80,50)[2]>225&&matched(80,50)[1]<30&&matched(102,50)[1]>30,
+            'automatically matched replacement fills the highlight frame in OBS');
         await key('F9');await ready(s=>settled(-2,s));
         check(true,'previous after scene transition starts at the last entry and next returns to clean');
         await key('F9');await ready(s=>settled(0,s));
@@ -222,6 +225,7 @@ async function verifyBlurFocus(){
         const full=await pixels();
         check(full(80,50)[2]>225&&full(80,50)[0]<25&&full(80,1)[0]>225&&full(80,1)[1]>225&&full(80,1)[2]<40,
             'full-screen fit centers the enlarged region and preserves the chosen outline');
+        check(full(39,50)[0]>40&&full(39,50)[2]-full(39,50)[0]<45,'highlight crop removes the selected left edge in OBS');
         await key('F10');await ready(s=>settled(-2,s));
         await key('F10');await ready(s=>settled(2,s));
         await key('F10');await ready(s=>s?.focusIndex===1&&s.focusWeights[1]>.30&&s.focusWeights[1]<.58&&Math.abs(s.focusGraphic-s.focusWeights[1])<.001);
@@ -240,7 +244,7 @@ async function verifyBlurFocus(){
                 const p=await pixels();
                 sample=p(136,84);
                 if(sample.every((value,index)=>Math.abs(value-color[index])<25)){
-                    check(p(155,84).some((value,index)=>Math.abs(value-color[index])>=25),description+' at the authored position and size');
+                    check(p(124,84).some((value,index)=>Math.abs(value-color[index])>=25)&&p(155,84).some((value,index)=>Math.abs(value-color[index])>=25),description+' at the authored position with its crop');
                     return;
                 }
                 await sleep(80);
