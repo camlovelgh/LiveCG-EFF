@@ -33,7 +33,12 @@ internal static class BlurFocusPreviewChecks
         var steps = (List<BlurFocusStep>)type.GetField("_steps", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(window)!;
         var element=(FrameworkElement)preview;
         element.Measure(new Size(160,100));element.Arrange(new Rect(0,0,160,100));
-        object? Placement(string method, params object[] args) => previewType.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(preview, args);
+        object? Placement(string method, params object[] args)
+        {
+            var member=previewType.GetMethod(method,BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var values=member.GetParameters().Select((parameter,index)=>index<args.Length?args[index]:parameter.DefaultValue).ToArray();
+            return member.Invoke(preview,values);
+        }
         void Click(string label) => controls.OfType<Button>().Single(b => Equals(b.Content, label))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         SKColor Pixel(int x, int y)
@@ -56,6 +61,12 @@ internal static class BlurFocusPreviewChecks
                 check(initial.OfType<ComboBox>().Single(box=>box.Name=="FocusPlaybackMode").SelectedItem as string=="일반 타임라인 재생" &&
                     initial.OfType<CheckBox>().Single(box=>Equals(box.Content,"교체 이미지를 강조 영역에 맞춤")).IsChecked==true,
                     "new focus settings default to ordinary timeline playback and automatic graphic matching");
+                var oldWorkspace=System.Text.Json.JsonSerializer.Deserialize<WorkspaceState>("{}")!;
+                var savedWorkspace=System.Text.Json.JsonSerializer.Deserialize<WorkspaceState>(
+                    System.Text.Json.JsonSerializer.Serialize(new WorkspaceState{HighlightPlacementSnap=false}))!;
+                type.GetProperty("SnapPlacement")!.SetValue(newWindow,savedWorkspace.HighlightPlacementSnap);
+                check(oldWorkspace.HighlightPlacementSnap&&initial.OfType<CheckBox>().Single(box=>Equals(box.Content,"배치 스냅")).IsChecked==false,
+                    "workspace settings restore disabled placement snapping and older settings default to enabled");
             }
             finally{newWindow.Close();}
             check((bool)previewType.GetProperty("IsClean")!.GetValue(preview)!, "dialog starts on the clean original");
@@ -68,6 +79,9 @@ internal static class BlurFocusPreviewChecks
             number.Text = "0";
             check(Pixel(52, 24).Red == image.GetPixel(52, 24).Red, "precise blur input immediately clears blur");
             Click("강조 배치 편집");
+            var snap=controls.OfType<CheckBox>().Single(box=>Equals(box.Content,"배치 스냅"));
+            check(snap.IsChecked==true&&snap.Visibility==Visibility.Visible,"highlight snapping is enabled by default in placement edit mode");
+            snap.IsChecked=false;
             var original=steps[0].TargetBounds(first.Bounds,160,100);
             var center=new SKPoint((float)(original.X+original.Width/2),(float)(original.Y+original.Height/2));
             var grabbedHighlight=Equals(Placement("BeginPlacement",center,false),true);
@@ -85,9 +99,43 @@ internal static class BlurFocusPreviewChecks
             Placement("MovePlacement",new SKPoint(corner.X+.07f,corner.Y+.09f));Placement("EndPlacement");
             check(cornerHit&&steps[0].Placement!.Width>highlight.Width&&Math.Abs(steps[0].Placement!.Width/steps[0].Placement!.Height-highlight.Width/highlight.Height)<.001,
                 "dragging a highlight corner scales it proportionally after cropping");
+            var refresh=type.GetMethod("Refresh",BindingFlags.NonPublic | BindingFlags.Instance)!;
+            void DragHighlight(double x,double y,bool bypass=false)
+            {
+                steps[0]=steps[0] with{Placement=new(.23,.31,.2,.25),Crop=null};
+                refresh.Invoke(window,[0]);
+                Placement("BeginPlacement",new SKPoint(.33f,.435f),false);
+                Placement("MovePlacement",new SKPoint((float)(x+.1),(float)(y+.125)),bypass);
+            }
+            bool IsAt(double x,double y) => steps[0].Placement is { } bounds&&Math.Abs(bounds.X-x)<.0001&&Math.Abs(bounds.Y-y)<.0001;
+            var guideColor=new SKColor(255,192,85);
+            DragHighlight(.38,.2);
+            check(IsAt(.38,.2),"turning placement snap off allows precise movement past the center");
+            Placement("EndPlacement");
+            snap.IsChecked=true;
+            DragHighlight(.38,.2);
+            check(IsAt(.4,.2)&&Pixel(80,80)==guideColor,"horizontal centering snaps X only and shows a vertical guide");
+            Placement("EndPlacement");
+            check(Pixel(80,80)!=guideColor,"the alignment guide disappears when the drag ends");
+            DragHighlight(.2,.40);
+            check(IsAt(.2,.375)&&Pixel(135,50)==guideColor,"vertical centering snaps Y only and shows a horizontal guide");
+            Placement("EndPlacement");
+            DragHighlight(.42,.40);
+            check(IsAt(.4,.375),"dragging near both center lines centers both axes");
+            Placement("EndPlacement");
+            DragHighlight(.027,.71);
+            check(IsAt(0,.75),"dragging near the left and bottom snaps both edges");
+            Placement("EndPlacement");
+            DragHighlight(.77,.04);
+            check(IsAt(.8,0),"dragging near the right and top snaps both edges");
+            Placement("EndPlacement");
+            DragHighlight(.38,.40,bypass:true);
+            check(IsAt(.38,.40)&&Pixel(80,80)!=guideColor,"Ctrl bypasses snapping and hides guides while held");
+            Placement("EndPlacement");
             steps[0]=steps[0] with{Placement=null,Crop=null};
-            type.GetMethod("Refresh",BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window,[0]);
+            refresh.Invoke(window,[0]);
             Click("재생 화면");
+            check(snap.Visibility==Visibility.Collapsed,"the placement snap option is hidden during playback");
             controls.OfType<Slider>().Single(slider=>slider.Maximum==300).Value=15;
             check((int)type.GetField("_transitionFrames",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)! == 15,"transition slider stores an exact frame count");
             Click("다음 →");

@@ -14,6 +14,7 @@ internal enum BlurFocusEditMode { Preview, Highlight, Graphic }
 
 internal sealed class BlurFocusPreview : SKElement, IDisposable
 {
+    private const double SnapDistance = 8;
     private readonly SKImage _image;
     private readonly int _width,_height;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
@@ -27,8 +28,10 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
     private bool _shown;
     private double _blurFrom;
     private double? _scrub;
-    private sealed record PlacementDrag(BlurFocusFrame Frame,SKPoint Start,int X,int Y,bool Crop);
+    private sealed record PlacementDrag(BlurFocusFrame Frame,SKPoint Start,int X,int Y,bool Crop,bool Moved=false);
     private PlacementDrag? _drag;
+    private double? _verticalGuide;
+    private double? _horizontalGuide;
     public bool WholeFrame { get; set; }
     public EffectRegion? BackgroundRegion { get; set; }
     public IReadOnlyList<(EffectRegion Region, BlurFocusStep Step)> Steps { get; set; } = [];
@@ -36,6 +39,7 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
     public Guid? Active { get; private set; }
     public bool IsClean { get; private set; } = true;
     public BlurFocusEditMode EditMode { get; set; }
+    public bool SnapHighlightPlacement { get; set; } = true;
     public event Action<BlurFocusEditMode,BlurFocusFrame>? PlacementChanged;
 
     public BlurFocusPreview(ImageJob job)
@@ -59,7 +63,7 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
         MouseMove+=(_,e)=>
         {
             var point=Normalize(e.GetPosition(this));
-            if(_drag is not null)MovePlacement(point);
+            if(_drag is not null)MovePlacement(point,Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
             else Cursor=PlacementCursor(point,Keyboard.Modifiers.HasFlag(ModifierKeys.Alt));
         };
         MouseLeftButtonUp+=(_,_)=>{if(_drag is not null){EndPlacement();ReleaseMouseCapture();}};
@@ -155,12 +159,16 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
         return true;
     }
 
-    internal void MovePlacement(SKPoint point)
+    internal void MovePlacement(SKPoint point,bool bypassSnap=false)
     {
         if(_drag is not { } drag)return;
         var b=drag.Frame.Visible;var full=drag.Frame.Bounds;
         var dx=point.X-drag.Start.X;var dy=point.Y-drag.Start.Y;
-        if(Math.Abs(dx)+Math.Abs(dy)<1e-7)return;
+        if(!drag.Moved)
+        {
+            if(Math.Abs(dx)+Math.Abs(dy)<1e-7)return;
+            _drag=drag with{Moved=true};
+        }
         if(drag.Crop)
         {
             var right=b.X+b.Width;var bottom=b.Y+b.Height;
@@ -178,6 +186,13 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
         {
             var x=Math.Clamp(b.X+dx,Math.Min(0,1-b.Width),Math.Max(0,1-b.Width));
             var y=Math.Clamp(b.Y+dy,Math.Min(0,1-b.Height),Math.Max(0,1-b.Height));
+            if(EditMode==BlurFocusEditMode.Highlight&&SnapHighlightPlacement&&!bypassSnap)
+            {
+                var fit=Math.Min(ActualWidth/_image.Width,ActualHeight/_image.Height);
+                (x,_verticalGuide)=SnapAxis(x,b.Width,_image.Width*fit);
+                (y,_horizontalGuide)=SnapAxis(y,b.Height,_image.Height*fit);
+            }
+            else ClearSnapGuides();
             PlacementChanged?.Invoke(EditMode,drag.Frame.At(new(x,y,b.Width,b.Height)));
             return;
         }
@@ -190,7 +205,38 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
         PlacementChanged?.Invoke(EditMode,drag.Frame.At(new(drag.X>0?baseX:baseX-w,drag.Y>0?baseY:baseY-h,w,h)));
     }
 
-    internal void EndPlacement()=>_drag=null;
+    private static (double Position,double? Guide) SnapAxis(double position,double size,double previewSize)
+    {
+        var end=1-size;
+        var center=end/2;
+        var target=center;
+        double guide=.5;
+        if(Math.Abs(position)<Math.Abs(position-target))
+        {
+            target=0;
+            guide=0;
+        }
+        if(Math.Abs(position-end)<Math.Abs(position-target))
+        {
+            target=end;
+            guide=1;
+        }
+        return Math.Abs(position-target)*previewSize<=SnapDistance?(target,guide):(position,null);
+    }
+
+    internal void ClearSnapGuides()
+    {
+        if(_verticalGuide is null&&_horizontalGuide is null)return;
+        _verticalGuide=null;
+        _horizontalGuide=null;
+        InvalidateVisual();
+    }
+
+    internal void EndPlacement()
+    {
+        _drag=null;
+        ClearSnapGuides();
+    }
 
     protected override void OnPaintSurface(SKPaintSurfaceEventArgs e)
     {
@@ -290,6 +336,14 @@ internal sealed class BlurFocusPreview : SKElement, IDisposable
         canvas.Restore();
         if(EditedFrame() is { } selected)
         {
+            if(_verticalGuide is not null||_horizontalGuide is not null)
+            {
+                using var guide=new SKPaint{Color=new SKColor(255,192,85),IsAntialias=true,StrokeWidth=2/fit};
+                if(_verticalGuide is { } x)
+                    canvas.DrawLine((float)(x*_image.Width),0,(float)(x*_image.Width),_image.Height,guide);
+                if(_horizontalGuide is { } y)
+                    canvas.DrawLine(0,(float)(y*_image.Height),_image.Width,(float)(y*_image.Height),guide);
+            }
             var box=Pixels(selected.Visible);
             using var outline=new SKPaint{Color=new SKColor(84,230,185),IsAntialias=true,Style=SKPaintStyle.Stroke,StrokeWidth=2/fit};
             canvas.DrawRect(box,outline);
