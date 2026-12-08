@@ -4,7 +4,7 @@
  <Window.Resources>
   <Style x:Key="ContentOnlyExpander" TargetType="Expander"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander"><ContentPresenter x:Name="Body" ContentSource="Content"/><ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="False"><Setter TargetName="Body" Property="Visibility" Value="Collapsed"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
   <local:ThumbnailConverter x:Key="Thumbnail"/>
-  <local:AssetThumbnailConverter x:Key="AssetThumbnail"/><local:LayerThumbnailConverter x:Key="LayerThumbnail"/><local:LayerRowConverter x:Key="LayerRowInfo"/>
+  <local:LayerThumbnailConverter x:Key="LayerThumbnail"/><local:LayerRowConverter x:Key="LayerRowInfo"/>
   <Style x:Key="AppendEffectButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Content" Value="→ 뒤에 추가"/><Setter Property="Background" Value="#225A8F"/><Setter Property="Foreground" Value="White"/></Style>
   <Style x:Key="CursorEffectButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Content" Value="◆ 커서에 추가"/><Setter Property="Background" Value="#914612"/><Setter Property="Foreground" Value="White"/></Style>
   <Style TargetType="TabItem">
@@ -226,7 +226,7 @@
         <Grid>
          <Grid.ColumnDefinitions><ColumnDefinition Width="104"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
          <Border Width="104" Height="58" BorderThickness="1" BorderBrush="#2D4A5E" CornerRadius="4" ClipToBounds="True" VerticalAlignment="Center">
-          <local:AssetPreview Asset="{Binding}" Width="102" Height="56" ToolTip="마우스를 올려 프리셋을 미리 봅니다."/>
+          <local:AssetPreview Asset="{Binding}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ToolTip="마우스를 올려 프리셋을 미리 봅니다."/>
          </Border>
         <StackPanel Grid.Column="1" Margin="6,0,0,0">
          <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
@@ -272,7 +272,7 @@
      <Expander Header="에셋 관리 · 가져오기 / 내보내기" Foreground="#BBAFD0"><WrapPanel><Button Content="업데이트" Click="UpdateAssetClip"/><Button Content="복제" Click="DuplicateAsset"/><Button Content="삭제" Click="DeleteAsset"/><Button Content="가져오기" Click="ImportAsset"/><Button Content="내보내기" Click="ExportAsset"/><Button Content="★" Click="FavoriteAsset"/></WrapPanel></Expander>
     </StackPanel><ListBox x:Name="AssetList"><ListBox.ItemTemplate><DataTemplate>
      <StackPanel Background="Transparent" MouseLeftButtonDown="ApplyAssetClicked" ContextMenuOpening="OpenAssetFavoriteMenu"><StackPanel.ContextMenu><ContextMenu/></StackPanel.ContextMenu>
-      <local:AssetPreview Asset="{Binding}"/><TextBlock Text="{Binding DisplayName}" FontWeight="Bold"/><TextBlock Text="{Binding Category}" Foreground="#93AABA" FontSize="10"/>
+      <local:AssetPreview Asset="{Binding}" Height="115"/><TextBlock Text="{Binding DisplayName}" FontWeight="Bold"/><TextBlock Text="{Binding Category}" Foreground="#93AABA" FontSize="10"/>
      </StackPanel>
     </DataTemplate></ListBox.ItemTemplate></ListBox></DockPanel>
    </TabItem>

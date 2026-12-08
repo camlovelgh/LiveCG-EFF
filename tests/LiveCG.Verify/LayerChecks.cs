@@ -14,11 +14,15 @@ internal static class LayerChecks
         var lower=new EffectRegion{Name="아래 판",Bounds=NormalizedRect.FromPixels(SKRect.Create(20,20,100,60),160,100),Background=BackgroundMode.Solid,BackgroundColor="#FFFFFF"};
         using(var scene=new EffectScene(source))
         {
-            using var moved=scene.Render([upper,lower],new(),.5);check(moved.GetPixel(55,50)==SKColors.Red&&moved.GetPixel(95,50)==SKColors.Red,"independent upper motion leaves the lower original content intact");
-            check(Enumerable.Range(0,100).Sum(y=>Enumerable.Range(0,160).Count(x=>moved.GetPixel(x,y)==SKColors.Red))==800,"independent objects keep their source crop without implicit ownership masks");
-            using var reordered=scene.Render([lower,upper],new(),.5);check(reordered.GetPixel(55,50)==SKColors.Red&&reordered.GetPixel(95,50)==SKColors.Blue,"changing layer order invalidates ownership and changes the top surface");
-            upper.Enabled=false;using var hidden=scene.Render([upper,lower],new(),.5);check(hidden.GetPixel(55,50)==SKColors.Red&&hidden.GetPixel(95,50)==SKColors.Blue,"hidden upper independent layer preserves lower original crop");
-            using var hiddenRaw=scene.Render([upper,lower],new(),.5);check(hiddenRaw.GetPixel(55,50)==SKColors.Red,"hidden independent layer never auto-cuts a lower crop");
+            using var moved=scene.Render([upper,lower],new(),.5);check(moved.GetPixel(55,50)==SKColors.Blue&&moved.GetPixel(95,50)==SKColors.Red&&moved.GetPixel(35,50)==SKColors.Blue,"motion replaces its original pixels and preserves the surrounding artwork");
+            check(Enumerable.Range(0,100).Sum(y=>Enumerable.Range(0,160).Count(x=>moved.GetPixel(x,y)==SKColors.Red))==400,"a passive overlapping selection does not redraw a second copy of the moving object");
+            lower.Clips=[Move(.5)];
+            using var upperFront=scene.Render([upper,lower],new(),.5);
+            using var lowerFront=scene.Render([lower,upper],new(),.5);
+            check(upperFront.GetPixel(95,50)==SKColors.Red&&lowerFront.GetPixel(95,50)==SKColors.Blue,"overlapping moving layers respect their front-to-back order");
+            lower.Clips=[];
+            upper.Enabled=false;using var hidden=scene.Render([upper,lower],new(),.5);check(hidden.GetPixel(55,50)==SKColors.Blue&&hidden.GetPixel(95,50)==SKColors.Blue&&hidden.GetPixel(35,50)==SKColors.Blue,"hiding a layer restores background at its original position while preserving adjacent artwork");
+            using var hiddenRaw=new SKBitmap(160,100);using(var canvas=new SKCanvas(hiddenRaw))scene.Draw(canvas,[upper,lower],.5,effects:false);check(hiddenRaw.Bytes.SequenceEqual(hidden.Bytes),"layer visibility is preserved when effects are turned off");
             upper.Enabled=true;lower.Enabled=false;using var hiddenLower=scene.Render([upper,lower],new(),.5);check(hiddenLower.GetPixel(25,25)==SKColors.White&&hiddenLower.GetPixel(95,50)==SKColors.Red,"hidden lower layer is removed while visible upper layer remains");
             lower.Enabled=true;upper.Clips=[Move(0)];using var identity=scene.Render([upper,lower],new(),.5);check(identity.Bytes.SequenceEqual(source.Bytes),"visible identity layers settle on exact original pixels");
         }
@@ -71,7 +75,7 @@ internal static class LayerChecks
         foreach(var time in new[]{.5,1.5})
         {
             var decoded=Path.Combine(folder,$"layer-{time:0.0}.png");await RunTool(RuntimePaths.Ffmpeg,"-v","error","-y","-c:v","libvpx-vp9","-i",output,"-ss",time.ToString(System.Globalization.CultureInfo.InvariantCulture),"-frames:v","1",decoded);
-            using var frame=SKBitmap.Decode(decoded);var old=frame.GetPixel(55,45);var shifted=frame.GetPixel(time<1?65:85,45);check(frame.Width==160&&frame.Height==100&&old.Red>220&&old.Blue<30&&shifted.Red>220&&shifted.Blue<30,$"actual WebM at {time:0.0}s preserves custom layer path, independent crop and split playback");
+            using var frame=SKBitmap.Decode(decoded);var old=frame.GetPixel(55,45);var shifted=frame.GetPixel(time<1?65:85,45);check(frame.Width==160&&frame.Height==100&&old.Blue>220&&old.Red<30&&shifted.Red>220&&shifted.Blue<30,$"actual WebM at {time:0.0}s restores the source position while drawing the moved polygon through split playback");
         }
     }
     private static async Task RunTool(string path,params string[] args){using var p=new Process{StartInfo=new(path){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}};foreach(var arg in args)p.StartInfo.ArgumentList.Add(arg);p.Start();var output=p.StandardOutput.ReadToEndAsync();var error=p.StandardError.ReadToEndAsync();await p.WaitForExitAsync();if(p.ExitCode!=0)throw new IOException(await error);await output;}
