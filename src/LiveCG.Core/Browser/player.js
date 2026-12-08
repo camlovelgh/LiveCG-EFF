@@ -637,24 +637,34 @@
                 target.globalAlpha = weight * (1 - swap);
                 target.translate(current.x,current.y); target.scale(scale,scale); target.translate(-area.x,-area.y);
                 const outline=shape(step.region,area);
+                const visible=step.clip?interpolateFocus(area,focusPixels(step.clip),weight):null;
+                const trim=visible?{x:area.x+(visible.x-current.x)/scale,y:area.y+(visible.y-current.y)/scale,
+                    width:visible.width/scale,height:visible.height/scale}:null;
+                const clipTrim=pad=>{target.beginPath();target.rect(trim.x-pad,trim.y-pad,trim.width+2*pad,trim.height+2*pad);target.clip();};
                 target.save();
+                if(trim)clipTrim(0);
                 target.clip(outline, "evenodd");
                 target.drawImage(snapshot, 0, 0);
                 target.restore();
                 if (step.stroke) {
                     target.strokeStyle=step.stroke.color;target.lineWidth=step.stroke.width/scale;
-                    target.stroke(outline);
+                    if(trim&&step.region.shape==="Rectangle")target.strokeRect(trim.x,trim.y,trim.width,trim.height);
+                    else{if(trim)clipTrim(target.lineWidth/2);target.stroke(outline);}
                 }
                 target.restore();
             }
             if (swap > 0) {
                 const graphic=step.graphic;
                 const b=focusPixels(interpolateFocus(graphic.startBounds??graphic.bounds,graphic.bounds,weight));
+                const visible=graphic.clip?focusPixels(interpolateFocus(graphic.startClip??graphic.startBounds??graphic.bounds,graphic.clip,weight)):b;
                 target.save();
                 if (mix) target.globalCompositeOperation = "lighter";
                 target.globalAlpha = weight * swap;
+                target.save();
+                if(graphic.clip){target.beginPath();target.rect(visible.x,visible.y,visible.width,visible.height);target.clip();}
                 target.drawImage(image(graphic.image),b.x,b.y,b.width,b.height);
-                if(step.stroke){target.strokeStyle=step.stroke.color;target.lineWidth=step.stroke.width;target.strokeRect(b.x,b.y,b.width,b.height);}
+                target.restore();
+                if(step.stroke){target.strokeStyle=step.stroke.color;target.lineWidth=step.stroke.width;target.strokeRect(visible.x,visible.y,visible.width,visible.height);}
                 target.restore();
             }
             if (mix) ctx.drawImage(mix, 0, 0);

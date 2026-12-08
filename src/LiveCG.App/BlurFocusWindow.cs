@@ -12,23 +12,25 @@ namespace LiveCG.App;
 internal sealed class BlurFocusWindow : Window
 {
     private sealed record RegionChoice(EffectRegion Region, string Label);
-    private sealed record StrengthChoice(StrengthLevel Value, string Label);
     private sealed record SlotChoice(int Value,string Label);
     private readonly RegionChoice[] _regions;
     private readonly List<BlurFocusStep> _steps;
     private readonly CheckBox _wholeFrame = new() { Content = "전체 화면 블러" };
     private readonly ComboBox _background = new() { DisplayMemberPath = "Label" };
     private readonly ComboBox _candidate = new() { DisplayMemberPath = "Label" };
-    private readonly ComboBox _strength = new() { DisplayMemberPath = "Label" };
     private readonly ListBox _order = new() { MinHeight = 130, MaxHeight = 220 };
     private readonly ComboBox _directSlot = new() {DisplayMemberPath="Label"};
-    private readonly CheckBox _placement = new() {Content="미리보기에서 위치·크기 편집"};
-    private readonly CheckBox _customFit = new(){Content="확대량 직접 조절"};
-    private readonly Slider _fitSlider, _strokeSlider;
-    private readonly TextBox _fitInput, _strokeInput;
+    private readonly CheckBox _follow = new(){Content="교체 이미지를 강조 영역에 맞춤",IsChecked=true};
+    private readonly Button _editHighlight = new(){Content="강조 배치 편집",Margin=new Thickness(2)};
+    private readonly Button _editGraphic = new(){Content="교체 배치 편집",Margin=new Thickness(2)};
+    private readonly Button _editPreview = new(){Content="재생 화면",Margin=new Thickness(2)};
+    private readonly TextBlock _editHint = new(){TextWrapping=TextWrapping.Wrap};
+    private readonly Slider _strokeSlider;
+    private readonly TextBox _strokeInput;
     private readonly CheckBox _strokeEnabled = new(){Content="강조 영역 테두리"};
     private readonly Button _strokeColor = new(){Content="테두리 색상"};
     private readonly int _fps;
+    private readonly int _width,_height;
     private readonly Slider _transition = new() {Minimum=0,Maximum=100,Value=100,TickFrequency=1,IsSnapToTickEnabled=true};
     private readonly TextBlock _graphicName = new(){TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
@@ -45,6 +47,7 @@ internal sealed class BlurFocusWindow : Window
     public BlurFocusWindow(ImageJob job, Guid? selected, int fps)
     {
         _fps = fps;
+        _width=job.Width;_height=job.Height;
         Title = "순차 블러 강조 · " + ProductInfo.Credit;
         Width = 980;
         MinWidth = 740;
@@ -76,10 +79,16 @@ internal sealed class BlurFocusWindow : Window
         Add(previewActions, "다음 →", () => Navigate(1));
         Add(previewActions, "전체 블러", () => ShowFocus(null, true));
         Add(previewActions, "처음부터", ReturnToClean);
+        var editActions=Row(controls);
+        editActions.Children.Add(_editHighlight);editActions.Children.Add(_editGraphic);editActions.Children.Add(_editPreview);
+        _editHighlight.Click+=(_,_)=>SetEditMode(BlurFocusEditMode.Highlight);
+        _editGraphic.Click+=(_,_)=>SetEditMode(BlurFocusEditMode.Graphic);
+        _editPreview.Click+=(_,_)=>SetEditMode(BlurFocusEditMode.Preview);
+        controls.Children.Add(_editHint);
         controls.Children.Add(Label("강조 전환 미리보기 (0–100%)"));
         controls.Children.Add(_transition);
         _transition.ValueChanged+=(_,_)=>ScrubSelected();
-        _preview.PlacementChanged+=bounds=>UpdateGraphic(graphic=>graphic with{Bounds=bounds,FollowFocus=false});
+        _preview.PlacementChanged+=UpdatePlacement;
         PreviewKeyDown+=(_,e)=>
         {
             if(Keyboard.Modifiers!=ModifierKeys.None||e.IsRepeat||MainWindow.IsTextEditing(e.OriginalSource as DependencyObject))return;
@@ -89,8 +98,8 @@ internal sealed class BlurFocusWindow : Window
         };
         Content = layout;
         panel.Children.Add(Label("강조 영역을 추가한 뒤 목록을 드래그해 재생 순서를 바꾸세요."));
-        var playBeforeFocus = new ComboBox { ItemsSource = new[] { "원본 대기", "일반 타임라인 재생" },
-            SelectedIndex = settings?.PlayTimelineBeforeFocus == true ? 1 : 0 };
+        var playBeforeFocus = new ComboBox { Name="FocusPlaybackMode", ItemsSource = new[] { "일반 타임라인 재생", "원본 대기" },
+            SelectedIndex = settings?.PlayTimelineBeforeFocus == false ? 1 : 0 };
         panel.Children.Add(Label("강조 전 재생"));
         panel.Children.Add(playBeforeFocus);
         panel.Children.Add(Label("일반 재생에서는 강조를 마치면 반복 구간부터 재생합니다. 반복 구간이 없으면 마지막 장면을 표시합니다."));
@@ -132,14 +141,6 @@ internal sealed class BlurFocusWindow : Window
             _steps.RemoveAt(i);
             Refresh(Math.Min(i, _steps.Count - 1));
         });
-        panel.Children.Add(Label("선택한 강조 영역의 확대 강도"));
-        panel.Children.Add(_strength);
-        panel.Children.Add(_customFit);
-        var fit=NumberRow(panel,"확대량 (100% = 화면 맞춤)",0,100,100,1,whole:true);
-        _fitSlider=fit.Slider;_fitInput=fit.Input;
-        _customFit.Checked+=(_,_)=>ChangeSelectedStep(step=>step with{FitPercent=(int)_fitSlider.Value},sync:true);
-        _customFit.Unchecked+=(_,_)=>ChangeSelectedStep(step=>step with{FitPercent=null},sync:true);
-        fit.Input.TextChanged+=(_,_)=>{if(_customFit.IsChecked==true&&fit.Read(out var value))ChangeSelectedStep(step=>step with{FitPercent=(int)value});};
         panel.Children.Add(_strokeEnabled);
         var stroke=NumberRow(panel,"테두리 두께 (원본 px)",1,BlurFocusStroke.MaxWidth,3,1,whole:true);
         _strokeSlider=stroke.Slider;_strokeInput=stroke.Input;
@@ -163,30 +164,24 @@ internal sealed class BlurFocusWindow : Window
         };
         panel.Children.Add(Label("확대와 동시에 외부 이미지로 교체"));
         var graphics=Row(panel);
-        Add(graphics,"이미지 선택",()=>ChooseGraphic(job.Width,job.Height));
+        Add(graphics,"이미지 선택",ChooseGraphic);
         Add(graphics,"교체 이미지 제거",()=>
         {
             var i=_order.SelectedIndex;if(i<0)return;
             _steps[i]=_steps[i] with{Graphic=null};Refresh(i);
         });
         panel.Children.Add(_graphicName);
-        panel.Children.Add(_placement);
-        _placement.Checked+=(_,_)=>EditGraphicPlacement(true);
-        _placement.Unchecked+=(_,_)=>EditGraphicPlacement(false);
-        _strength.ItemsSource = new[] { StrengthLevel.VeryWeak, StrengthLevel.Weak, StrengthLevel.Medium, StrengthLevel.Strong, StrengthLevel.VeryStrong }
-            .Select(value => new StrengthChoice(value, ProductInfo.StrengthName(value))).ToArray();
+        panel.Children.Add(_follow);
+        _follow.Checked+=(_,_)=>ChangeGraphicMatch(true);
+        _follow.Unchecked+=(_,_)=>ChangeGraphicMatch(false);
         _order.SelectionChanged += (_, _) =>
         {
-            SyncStrength();
-            if (!_refreshing && _order.SelectedIndex >= 0) ShowFocus(_steps[_order.SelectedIndex].RegionId, false);
-        };
-        _strength.SelectionChanged += (_, _) =>
-        {
-            var i = _order.SelectedIndex;
-            if (_loading || i < 0 || _strength.SelectedItem is not StrengthChoice choice) return;
-            _steps[i] = _steps[i] with { Strength = choice.Value };
-            Refresh(i);
-            ShowFocus(_steps[i].RegionId, false);
+            SyncSelection();
+            if (!_refreshing && _order.SelectedIndex >= 0)
+            {
+                if(_preview.EditMode==BlurFocusEditMode.Preview)ShowFocus(_steps[_order.SelectedIndex].RegionId,false);
+                else ScrubSelected();
+            }
         };
         _wholeFrame.Checked += (_, _) => ChangeScope();
         _wholeFrame.Unchecked += (_, _) => ChangeScope();
@@ -200,7 +195,7 @@ internal sealed class BlurFocusWindow : Window
             var bg = _background.SelectedItem as RegionChoice;
             if ((!wholeFrame && bg is null) ||
                 !blur.Read(out var amount) || !frames.Read(out var frameCount) ||
-                (_customFit.IsChecked==true&&!fit.Read(out _)) || (_strokeEnabled.IsChecked==true&&!stroke.Read(out _)))
+                (_strokeEnabled.IsChecked==true&&!stroke.Read(out _)))
             {
                 _status.Text = "블러 영역과 숫자 입력 범위를 확인하세요.";
                 return;
@@ -212,7 +207,7 @@ internal sealed class BlurFocusWindow : Window
             }
             Result = new() { WholeFrame = wholeFrame, BackgroundId = wholeFrame ? Guid.Empty : bg!.Region.Id, BlurPixels = amount,
                 TransitionFrames = (int)frameCount, Seconds = Math.Clamp(frameCount / _fps,.1,5),
-                PlayTimelineBeforeFocus = playBeforeFocus.SelectedIndex == 1, Steps = [.. _steps] };
+                PlayTimelineBeforeFocus = playBeforeFocus.SelectedIndex == 0, Steps = [.. _steps] };
             DialogResult = true;
         });
         Add(actions, "효과 해제", () => { Result = null; DialogResult = true; });
@@ -280,7 +275,7 @@ internal sealed class BlurFocusWindow : Window
             $"{i + 1}. {_regions.FirstOrDefault(r => r.Region.Id == s.RegionId)?.Label ?? "삭제된 영역"} · 호출 { (s.DirectSlot>0?s.DirectSlot.ToString():"–") }").ToArray();
         _order.SelectedIndex = index >= 0 && index < _steps.Count ? index : -1;
         RefreshCandidates();
-        SyncStrength();
+        SyncSelection();
         _refreshing = false;
         UpdatePreview();
     }
@@ -305,6 +300,7 @@ internal sealed class BlurFocusWindow : Window
     }
     private void ShowFocus(Guid? id, bool animate, bool clean = false)
     {
+        if(animate||clean||id is null)SetEditMode(BlurFocusEditMode.Preview,scrub:false);
         UpdatePreview();
         if (id.HasValue && !_preview.Steps.Any(item => item.Step.RegionId == id)) return;
         _preview.Select(id, ZoomSeconds, animate, clean);
@@ -330,23 +326,16 @@ internal sealed class BlurFocusWindow : Window
         if (_preview.Active == id) ReturnToClean();
         else ShowFocus(id, true);
     }
-    private void SyncStrength()
+    private void SyncSelection()
     {
         _loading = true;
         var i = _order.SelectedIndex;
         var step=SelectedStep;
-        _strength.IsEnabled = step is { FitPercent:null };
-        _customFit.IsEnabled=i>=0;
-        _customFit.IsChecked=step?.FitPercent is not null;
-        _fitSlider.IsEnabled=_fitInput.IsEnabled=_customFit.IsChecked==true;
-        _fitInput.Text=(step?.FitPercent??100).ToString(CultureInfo.CurrentCulture);
         _strokeEnabled.IsEnabled=i>=0;
         _strokeEnabled.IsChecked=step?.Stroke is not null;
         _strokeSlider.IsEnabled=_strokeInput.IsEnabled=_strokeColor.IsEnabled=_strokeEnabled.IsChecked==true;
         _strokeInput.Text=(step?.Stroke?.Width??3).ToString("0.##",CultureInfo.CurrentCulture);
         _strokeColor.Content=step?.Stroke is { } color?$"테두리 색상 · {color.Color}":"테두리 색상";
-        _transition.IsEnabled=i>=0;
-        _strength.SelectedItem = i >= 0 ? _strength.Items.OfType<StrengthChoice>().First(c => c.Value == _steps[i].Strength) : null;
         _directSlot.IsEnabled=i>=0;
         if(i>=0)
         {
@@ -358,6 +347,7 @@ internal sealed class BlurFocusWindow : Window
         }
         else _directSlot.ItemsSource=null;
         SyncGraphic(i>=0?_steps[i].Graphic:null);
+        SyncEditButtons();
         _loading = false;
     }
     private void Move(int offset)
@@ -400,11 +390,11 @@ internal sealed class BlurFocusWindow : Window
     {
         if(_loading||SelectedStep is not { } current)return;
         _steps[_order.SelectedIndex]=change(current);
-        if(sync)SyncStrength();
+        if(sync)SyncSelection();
         ScrubSelected();
     }
 
-    private void ChooseGraphic(int width,int height)
+    private void ChooseGraphic()
     {
         if(_order.SelectedIndex<0){_status.Text="교체 이미지를 설정할 강조 영역을 선택하세요.";return;}
         var dialog=new OpenFileDialog{Filter=SourceImage.Filter,Title="강조 영역을 바꿔 표시할 이미지"};
@@ -429,16 +419,15 @@ internal sealed class BlurFocusWindow : Window
             var i=_order.SelectedIndex;
             var region=_regions.First(item=>item.Region.Id==_steps[i].RegionId).Region;
             var old=SelectedGraphic;
-            var frame=old?.Bounds??_steps[i].TargetBounds(region.Bounds,width,height).Clamp();
-            var factor=Math.Min(frame.Width*width/source.Width,frame.Height*height/source.Height);
-            var w=source.Width*factor/width;var h=source.Height*factor/height;
-            var bounds=new NormalizedRect(frame.X+(frame.Width-w)/2,frame.Y+(frame.Height-h)/2,w,h).Clamp();
-            var graphic = new BlurFocusGraphic(Path.GetFileName(dialog.FileName), Convert.ToBase64String(bytes), bounds){FollowFocus=old?.FollowFocus??true};
+            var frame=old?.Bounds??_steps[i].HighlightFrame(region.Bounds,_width,_height).Visible;
+            var factor=Math.Min(frame.Width*_width/source.Width,frame.Height*_height/source.Height);
+            var w=source.Width*factor/_width;var h=source.Height*factor/_height;
+            var bounds=new NormalizedRect(frame.X+(frame.Width-w)/2,frame.Y+(frame.Height-h)/2,w,h);
+            var graphic = new BlurFocusGraphic(Path.GetFileName(dialog.FileName), Convert.ToBase64String(bytes), bounds){FollowFocus=old?.FollowFocus??true,Crop=old?.Crop};
             graphic.Validate();
             _steps[i]=_steps[i] with{Graphic=graphic};
             Refresh(i);
-            _placement.IsChecked=true;
-            EditGraphicPlacement(true);
+            SetEditMode(BlurFocusEditMode.Graphic);
             _status.Text="교체 이미지를 설정했습니다.";
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException){_status.Text=ex.Message;}
@@ -447,16 +436,39 @@ internal sealed class BlurFocusWindow : Window
     private void SyncGraphic(BlurFocusGraphic? graphic)
     {
         _graphicName.Text=graphic?.Name??"교체 이미지 없음";
-        _placement.IsEnabled = graphic is not null;
-        _preview.EditPlacement=graphic is not null&&_placement.IsChecked==true;
+        _follow.IsEnabled=graphic is not null;
+        _follow.IsChecked=graphic?.FollowFocus??true;
     }
 
-    private void EditGraphicPlacement(bool enabled)
+    private void ChangeGraphicMatch(bool enabled)
     {
-        if(_loading)return;
-        _preview.EditPlacement=enabled&&SelectedGraphic is not null;
-        if(_preview.EditPlacement){_transition.Value=100;ScrubSelected();}
-        else _preview.InvalidateVisual();
+        if(_loading||SelectedStep is not { Graphic: { } graphic } step||graphic.FollowFocus==enabled)return;
+        if(enabled)ChangeSelectedStep(current=>current with{Graphic=graphic with{FollowFocus=true}});
+        else if(_regions.FirstOrDefault(choice=>choice.Region.Id==step.RegionId) is { } choice)
+            UpdatePlacement(BlurFocusEditMode.Graphic,step.GraphicFrame(step.HighlightFrame(choice.Region.Bounds,_width,_height)));
+    }
+
+    private void SyncEditButtons()
+    {
+        var step=SelectedStep;
+        if(step is null||_preview.EditMode==BlurFocusEditMode.Graphic&&step.Graphic is null)_preview.EditMode=BlurFocusEditMode.Preview;
+        _editHighlight.IsEnabled=step is not null&&_preview.EditMode!=BlurFocusEditMode.Highlight;
+        _editGraphic.IsEnabled=step?.Graphic is not null&&_preview.EditMode!=BlurFocusEditMode.Graphic;
+        _editPreview.IsEnabled=_preview.EditMode!=BlurFocusEditMode.Preview;
+        _transition.IsEnabled=step is not null&&_preview.EditMode==BlurFocusEditMode.Preview;
+        _editHint.Text=_preview.EditMode switch
+        {
+            BlurFocusEditMode.Highlight=>"강조 영역 편집 · 몸체 이동 · 모서리 크기 조절 · Alt+테두리 드래그로 크롭",
+            BlurFocusEditMode.Graphic=>"교체 이미지 편집 · 몸체 이동 · 모서리 크기 조절 · Alt+테두리 드래그로 크롭",
+            _=>""
+        };
+    }
+
+    private void SetEditMode(BlurFocusEditMode mode,bool scrub=true)
+    {
+        _preview.EndPlacement();_preview.EditMode=mode;
+        SyncEditButtons();
+        if(scrub)ScrubSelected();
     }
 
     private double ZoomSeconds => (double)_transitionFrames / _fps;
@@ -466,15 +478,20 @@ internal sealed class BlurFocusWindow : Window
         if(_loading||SelectedStep is not { } step)return;
         UpdatePreview();
         if (_preview.Steps.Any(item => item.Step.RegionId == step.RegionId))
-            _preview.Scrub(step.RegionId, ZoomSeconds, _transition.Value / 100);
+            _preview.Scrub(step.RegionId, ZoomSeconds, _preview.EditMode==BlurFocusEditMode.Preview?_transition.Value/100:1);
         UpdatePreview();
     }
 
-    private void UpdateGraphic(Func<BlurFocusGraphic,BlurFocusGraphic> change)
+    private void UpdatePlacement(BlurFocusEditMode mode,BlurFocusFrame frame)
     {
-        if(SelectedGraphic is not { } graphic||_order.SelectedIndex<0)return;
-        var changed=change(graphic);var i=_order.SelectedIndex;
-        _steps[i]=_steps[i] with{Graphic=changed};
+        var crop=BlurFocusCrop.FromBounds(frame.Bounds,frame.Visible);
+        if(SelectedStep is not { } step||crop is { IsValid:false }||!BlurFocusFrame.ValidBounds(frame.Bounds))return;
+        if(mode==BlurFocusEditMode.Highlight)_steps[_order.SelectedIndex]=step with{Placement=frame.Bounds,Crop=crop};
+        else if(step.Graphic is { } graphic)
+        {
+            _steps[_order.SelectedIndex]=step with{Graphic=graphic with{Bounds=frame.Bounds,Crop=crop,FollowFocus=false}};
+            var previous=_loading;_loading=true;_follow.IsChecked=false;_loading=previous;
+        }
         UpdatePreview();
     }
 }
