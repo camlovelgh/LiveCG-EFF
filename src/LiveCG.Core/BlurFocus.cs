@@ -187,6 +187,25 @@ public sealed record BlurFocus
     public List<BlurFocusStep> Steps { get; init; } = [];
 
     public BlurFocus Copy() => this with { Steps = [.. Steps] };
+    public BlurFocus? Remap(IReadOnlyDictionary<Guid, Guid> regionMap)
+    {
+        var backgroundId = Guid.Empty;
+        if (!WholeFrame && !regionMap.TryGetValue(BackgroundId, out backgroundId))
+            return null;
+        var steps = new List<BlurFocusStep>(Steps.Count);
+        var seen = new HashSet<Guid>();
+        foreach (var step in Steps)
+        {
+            if (regionMap.TryGetValue(step.RegionId, out var targetId) &&
+                (WholeFrame || targetId != backgroundId) &&
+                seen.Add(targetId))
+                steps.Add(step with { RegionId = targetId });
+        }
+        if (steps.Count == 0) return null;
+        var remapped = this with { BackgroundId = backgroundId, Steps = steps };
+        remapped.Validate();
+        return remapped;
+    }
     public int FramesAt(int fps) => TransitionFrames ?? Math.Clamp((int)Math.Round(Seconds*fps,MidpointRounding.AwayFromZero),1,MaxTransitionFrames);
     public int WebmFramesAt(int fps) => IncludeInWebm ? checked((Steps.Count+1)*(FramesAt(fps)+fps)) : 0;
 

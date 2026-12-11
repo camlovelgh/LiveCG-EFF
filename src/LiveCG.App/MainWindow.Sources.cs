@@ -43,7 +43,12 @@ public partial class MainWindow
         }
         _jobEffectsClipboard = bundle;
         UpdateJobEffectButtons();
-        Notify($"효과 묶음 복사 · {bundle.SourceFileName} (효과 {bundle.ClipCount}개) · 붙여넣을 자료를 선택한 뒤 ‘효과 붙여넣기’(Ctrl+V)를 누르세요.");
+        var summary = bundle.ClipCount > 0 && bundle.FocusStepCount > 0
+            ? $"효과 {bundle.ClipCount}개 · 순차 블러 {bundle.FocusStepCount}단계"
+            : bundle.FocusStepCount > 0
+                ? $"순차 블러 강조 {bundle.FocusStepCount}단계"
+                : $"효과 {bundle.ClipCount}개";
+        Notify($"효과 묶음 복사 · {bundle.SourceFileName} ({summary}) · 붙여넣을 자료를 선택한 뒤 ‘효과 붙여넣기’(Ctrl+V)를 누르세요.");
         return true;
     }
 
@@ -111,13 +116,16 @@ public partial class MainWindow
         _dirty = true;
         foreach (var (job, updated) in prepared)
         {
-            if (job.Regions.Count == 0) job.Regions = updated.Regions;
+            if (job.Regions.Count == 0 || job.Regions.Count != updated.Regions.Count)
+                job.Regions = updated.Regions;
             else
                 for (var index = 0; index < job.Regions.Count; index++)
                     job.Regions[index].Clips = updated.Regions[index].Clips;
+            job.BlurFocus = updated.BlurFocus?.Copy();
             job.Playback = updated.Playback;
             job.Progress = 0;
-            job.Status = !File.Exists(job.SourcePath) ? "원본 다시 연결 필요" : $"효과 붙여넣기 · 영역 {job.Regions.Count}개";
+            var focusBadge = job.BlurFocus?.ForOutput(job.Regions) is { } f ? $" · 블러 강조 {f.Steps.Count}단계" : "";
+            job.Status = !File.Exists(job.SourcePath) ? "원본 다시 연결 필요" : $"효과 붙여넣기 · 영역 {job.Regions.Count}개{focusBadge}";
             job.Detail = string.IsNullOrEmpty(job.OutputPath) ? "" : "연결된 출력 · " + job.OutputPath;
         }
 
@@ -166,7 +174,8 @@ public partial class MainWindow
         var regionNote = createdRegionJobs > 0
             ? (createdRegionJobs == applied.Count ? " · 미지정 영역 자동 생성" : $" · 기존 영역 유지 / 미지정 {createdRegionJobs}개 영역 자동 생성")
             : " · 이미지·위치·크기·레이어 유지";
-        Notify($"{applied.Count}개 자료에 효과 묶음 붙여넣기 완료{regionNote}");
+        var focusNote = bundle.FocusStepCount > 0 ? $" · 순차 블러 강조 {bundle.FocusStepCount}단계 적용" : "";
+        Notify($"{applied.Count}개 자료에 효과 묶음 붙여넣기 완료{focusNote}{regionNote}");
         return applied.Count;
     }
 

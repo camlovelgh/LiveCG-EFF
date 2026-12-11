@@ -214,5 +214,68 @@ internal static class JobEffectCopyUiChecks
               jobs[2].Regions[0].Clips.Count == 2 &&
               jobs[3].Regions.Count == 1 && jobs[3].Regions[0].Clips.Count == 2,
             "single Redo reapplies effect bundle to all target materials");
+
+        // Sequential BlurFocus-only source copies and batch-pastes regions + focus steps onto same-layout images
+        var bfBg = new EffectRegion { Name = "전체 배경", Bounds = new(0.04, 0.04, 0.92, 0.92), ContentOnly = false, CutoutEnabled = false };
+        var bfStep1 = new EffectRegion { Name = "강조 1", Bounds = new(0.1, 0.15, 0.6, 0.2), ContentOnly = true };
+        var bfStep2 = new EffectRegion { Name = "강조 2", Bounds = new(0.1, 0.55, 0.6, 0.2), ContentOnly = true };
+        var bfSrc = new ImageJob
+        {
+            SourcePath = p1,
+            Width = 960,
+            Height = 540,
+            Regions = [bfBg, bfStep1, bfStep2],
+            BlurFocus = new BlurFocus
+            {
+                BackgroundId = bfBg.Id,
+                BlurPixels = 16,
+                IncludeInWebm = true,
+                TransitionFrames = 12,
+                Steps =
+                [
+                    new BlurFocusStep(bfStep1.Id, StrengthLevel.Strong) { DirectSlot = 1, FitPercent = 80, Stroke = new BlurFocusStroke(3, "#FFFFFF") },
+                    new BlurFocusStep(bfStep2.Id, StrengthLevel.VeryStrong) { DirectSlot = 2, FitPercent = 95, Entrance = BlurFocusEntrance.FadeZoom }
+                ]
+            }
+        };
+        var bfDst1 = new ImageJob { SourcePath = p2, Width = 960, Height = 540 };
+        var bfDst2 = new ImageJob { SourcePath = p3, Width = 960, Height = 540 };
+        typeof(MainWindow).GetField("_jobEffectsClipboard", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, null);
+        Call("UpdateJobEffectButtons");
+        window.ApplyDocument(new ProjectDocument { Jobs = [bfSrc, bfDst1, bfDst2], Video = new VideoOptions { Fps = 30 } });
+        Pump();
+
+        check(C<Button>("BlurFocusButton").Content?.ToString()?.Contains("2단계") == true,
+            "BlurFocus button badge indicates active step count on authored image");
+        copyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        check(pasteBtn.IsEnabled, "01 Copy button accepts BlurFocus-only source with zero timeline clips");
+
+        Call("SelectAllFiles", window, new RoutedEventArgs());
+        Pump();
+        pasteBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+
+        jobs = F<ObservableCollection<ImageJob>>("_jobs");
+        var pastedBf1 = jobs[1].BlurFocus;
+        check(jobs[1].Regions.Count == 3 && jobs[2].Regions.Count == 3 &&
+              pastedBf1?.ForOutput(jobs[1].Regions)?.Steps.Count == 2 &&
+              jobs[2].BlurFocus?.ForOutput(jobs[2].Regions)?.Steps.Count == 2 &&
+              pastedBf1.IncludeInWebm &&
+              pastedBf1.Steps[0].RegionId == jobs[1].Regions[1].Id &&
+              pastedBf1.Steps[1].RegionId == jobs[1].Regions[2].Id,
+            "01 Paste batch-applies BlurFocus regions and remapped steps across multiple same-layout images");
+
+        fileList.SelectedItems.Clear();
+        fileList.SelectedItem = jobs[1];
+        Pump();
+        check(C<Button>("BlurFocusButton").Content?.ToString()?.Contains("2단계") == true,
+            "selecting pasted target image displays active BlurFocus step count badge");
+
+        Call("UndoEdit", window, new RoutedEventArgs());
+        Pump();
+        jobs = F<ObservableCollection<ImageJob>>("_jobs");
+        check(jobs[1].Regions.Count == 0 && jobs[1].BlurFocus is null && jobs[2].Regions.Count == 0 && jobs[2].BlurFocus is null,
+            "single Undo reverts batch BlurFocus paste and removes auto-created focus regions");
     }
 }

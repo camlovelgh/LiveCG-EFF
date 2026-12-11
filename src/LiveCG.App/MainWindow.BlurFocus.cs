@@ -30,7 +30,9 @@ public partial class MainWindow
             if (!applied) return;
             job.BlurFocus = editor.Result;
             MarkEdited();
-            Notify(job.BlurFocus is null ? "순차 블러 강조 해제" : "순차 블러 강조 적용 · OBS 단축키로 전환");
+            RefreshTimeline();
+            UpdateJobEffectButtons();
+            Notify(job.BlurFocus is null ? "순차 블러 강조 해제" : "순차 블러 강조 적용 · OBS 단축키로 전환 (01 창에서 효과 복사로 다른 자료에도 적용 가능)");
         }
         catch (Exception error) { Error(error); }
     }

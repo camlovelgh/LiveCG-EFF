@@ -246,13 +246,15 @@ public class ProjectDocument
 public class TemplateDocument
 {
     public PlaybackSections Playback { get; set; } = new();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BlurFocus? BlurFocus { get; set; }
     public int SchemaVersion { get; set; } = 6;
     public List<EffectRegion> Regions { get; set; } = [];
     public VideoOptions Video { get; set; } = new();
     public void Validate()
     {
         if (SchemaVersion != 6 || Regions is null || Regions.Count > 100) throw new InvalidDataException("템플릿 형식이 올바르지 않습니다.");
-        Video.Validate();if(Playback is null)throw new InvalidDataException("재생 구간 정보가 없습니다.");Playback.Validate(); foreach (var r in Regions) r.Validate();LayerGraph.Validate(Regions);
+        Video.Validate();if(Playback is null)throw new InvalidDataException("재생 구간 정보가 없습니다.");Playback.Validate();BlurFocus?.Validate(); foreach (var r in Regions) r.Validate();LayerGraph.Validate(Regions);
     }
 }
 
