@@ -25,15 +25,33 @@ public partial class MainWindow
         Closed += (_, _) => _updateCancellation.Cancel();
         if (Environment.GetEnvironmentVariable("LIVECG_DISABLE_WORKSPACE_RESTORE") == "1") return;
 
+        await CheckLatestAsync(false);
+    }
+
+    private bool _checkingRelease;
+    private async void CheckUpdateManually(object sender, RoutedEventArgs e) => await CheckLatestAsync(true);
+
+    private async Task CheckLatestAsync(bool manual)
+    {
+        if (_checkingRelease || _busy)
+        {
+            if (manual) Notify("진행 중인 작업이 끝난 뒤 다시 확인하세요.");
+            return;
+        }
         var appDirectory = new DirectoryInfo(AppContext.BaseDirectory);
         var install = appDirectory.Parent?.FullName;
         var installer = Path.Combine(appDirectory.FullName, "InstallUpdate.ps1");
         if (install is null || appDirectory.Name != "app" || !File.Exists(installer) ||
-            !File.Exists(Path.Combine(install, "LiveCG-EFF.exe"))) return;
+            !File.Exists(Path.Combine(install, "LiveCG-EFF.exe")))
+        {
+            if (manual) Notify("배포 폴더의 실행 파일과 app 폴더를 확인하세요.");
+            return;
+        }
 
         string? staging = null;
         UpdateProgressWindow? progress = null;
         var agreed = false;
+        _checkingRelease = true;
         using var preparation = CancellationTokenSource.CreateLinkedTokenSource(_updateCancellation.Token);
         var token = preparation.Token;
         try
@@ -46,19 +64,25 @@ public partial class MainWindow
             var release = json.RootElement;
             var tag = release.GetProperty("tag_name").GetString();
             if (tag is null || !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var version) ||
-                version.Build < 0 || version.Revision >= 0 || version <= Version.Parse(ProductInfo.Version) ||
-                release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean()) return;
+                version.Build < 0 || version.Revision >= 0 ||
+                release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean()) throw new InvalidDataException("정식 배포 버전을 확인할 수 없습니다.");
+            if (version <= Version.Parse(ProductInfo.Version))
+            {
+                if (manual) Notify("최신 버전을 사용하고 있습니다.");
+                return;
+            }
 
             var assetName = $"LiveCG-EFF-{version}-win-x64.zip";
             var asset = release.GetProperty("assets").EnumerateArray().FirstOrDefault(item =>
                 item.GetProperty("name").GetString() == assetName && item.GetProperty("state").GetString() == "uploaded");
             if (asset.ValueKind == JsonValueKind.Undefined ||
                 !asset.TryGetProperty("digest", out var digestValue) || digestValue.GetString() is not { Length: 71 } digest ||
-                !digest.StartsWith("sha256:", StringComparison.Ordinal) || !digest[7..].All(Uri.IsHexDigit)) return;
+                !digest.StartsWith("sha256:", StringComparison.Ordinal) || !digest[7..].All(Uri.IsHexDigit)) throw new InvalidDataException("설치 ZIP 또는 검증 정보가 누락되었습니다.");
             var url = $"https://github.com/{ReleaseRepository}/releases/download/{tag}/{assetName}";
             if (asset.GetProperty("browser_download_url").GetString() != url || _busy || !IsLoaded || token.IsCancellationRequested) return;
             var expectedSize = asset.GetProperty("size").GetInt64();
-            if (expectedSize <= 0) return;
+            if (expectedSize <= 0 || expectedSize > 1024L * 1024 * 1024) throw new InvalidDataException("잘못된 설치 ZIP 크기입니다.");
+            if (new DriveInfo(Path.GetPathRoot(install)!).AvailableFreeSpace < expectedSize * 3) throw new IOException("업데이트를 위한 디스크 여유 공간이 부족합니다.");
             agreed = MessageBox.Show(this,
                 $"v{version} 업데이트가 있습니다. 다운로드하고 설치를 준비할까요?",
                 "SJ-LiveCG 업데이트", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
@@ -158,11 +182,12 @@ public partial class MainWindow
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
         {
-            if (agreed && IsLoaded)
+            if ((manual || agreed) && IsLoaded)
                 MessageBox.Show(this, error.Message, "SJ-LiveCG 업데이트", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
+            _checkingRelease = false;
             if (progress?.IsVisible == true) progress.Close();
             if (staging is not null)
             {

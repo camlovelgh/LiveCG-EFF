@@ -48,7 +48,7 @@
      <MenuItem Header="단축키 설정" Click="ConfigureShortcuts"/><MenuItem Header="배치 초기화" Click="ResetWorkspace"/>
     </MenuItem>
    </Menu>
-   <Button Content="도움말" Click="ShowHelp"/>  </StackPanel></ScrollViewer>
+   <Button Content="업데이트 확인" Click="CheckUpdateManually"/> <Button Content="도움말" Click="ShowHelp"/>  </StackPanel></ScrollViewer>
   <Grid Grid.Row="2" x:Name="EditorGrid">
    <Grid.ColumnDefinitions><ColumnDefinition Width="280" MinWidth="220"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*" MinWidth="300"/><ColumnDefinition Width="10"/><ColumnDefinition Width="335" MinWidth="280"/></Grid.ColumnDefinitions>
    <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="180"/><RowDefinition Height="7"/><RowDefinition Height="280" MinHeight="180"/></Grid.RowDefinitions>
