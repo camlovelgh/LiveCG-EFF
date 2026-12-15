@@ -15,7 +15,7 @@ public partial class App : Application
     {
 #if !LIVE_CG_STARTUP_DIAGNOSTICS
         DispatcherUnhandledException += (_, args) =>
-        { MessageBox.Show(args.Exception.Message,"LiveCG-EFF · 오류",MessageBoxButton.OK,MessageBoxImage.Error);args.Handled=true; };
+        { MessageBox.Show(args.Exception.Message,"SJ-LiveCG · 오류",MessageBoxButton.OK,MessageBoxImage.Error);args.Handled=true; };
 #endif
         base.OnStartup(e);
     }

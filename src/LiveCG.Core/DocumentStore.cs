@@ -29,7 +29,8 @@ public static class DocumentStore
         try
         {
             if (new FileInfo(path).Length > MaxDocumentBytes) throw new InvalidDataException("작업 파일이 너무 큽니다.");
-            var document = JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) ?? throw new InvalidDataException("빈 설정 파일입니다.");
+            using var input = File.OpenRead(path);
+            var document = JsonSerializer.Deserialize<T>(input, Options) ?? throw new InvalidDataException("빈 설정 파일입니다.");
             Upgrade(document); Validate(document); return document;
         }
         catch (JsonException e) { throw new InvalidDataException("설정 파일이 손상되었거나 형식이 올바르지 않습니다.", e); }

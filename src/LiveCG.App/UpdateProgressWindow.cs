@@ -12,7 +12,7 @@ internal sealed class UpdateProgressWindow : Window
     internal UpdateProgressWindow(Window owner, Version version)
     {
         Owner = owner;
-        Title = $"LiveCG-EFF 업데이트 · {ProductInfo.Credit}";
+        Title = $"SJ-LiveCG 업데이트 · {ProductInfo.Credit}";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;

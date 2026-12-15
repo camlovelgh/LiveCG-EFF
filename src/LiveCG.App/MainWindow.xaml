@@ -1,5 +1,5 @@
 <Window x:Class="LiveCG.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:LiveCG.App"
- Title="LiveCG-EFF" Width="1600" Height="1040" MinWidth="1160" MinHeight="780" WindowStartupLocation="CenterScreen" Background="#0C1520" Foreground="#DFE7EE" FontFamily="Malgun Gothic" FontSize="12"
+ Title="SJ-LiveCG" Width="1600" Height="1040" MinWidth="1160" MinHeight="780" WindowStartupLocation="CenterScreen" Background="#0C1520" Foreground="#DFE7EE" FontFamily="Malgun Gothic" FontSize="12"
  AllowDrop="True" Drop="FilesDropped" DragOver="FilesDragOver" Closing="WindowClosing" Deactivated="WindowDeactivated" PreviewKeyDown="EditorKeyDown" PreviewKeyUp="EditorKeyUp">
  <Window.Resources>
   <Style x:Key="ContentOnlyExpander" TargetType="Expander"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander"><ContentPresenter x:Name="Body" ContentSource="Content"/><ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="False"><Setter TargetName="Body" Property="Visibility" Value="Collapsed"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
@@ -25,7 +25,7 @@
  <Grid Margin="14" Background="#0C1520">
   <Grid.RowDefinitions><RowDefinition Height="54"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="24"/></Grid.RowDefinitions>
   <Grid>
-   <StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="LIVE" Foreground="{StaticResource AccentBrush}" FontSize="23" FontWeight="Bold"/><TextBlock Text="CG-EFF" FontSize="23" FontWeight="Bold"/>
+   <StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="SJ-" Foreground="{StaticResource AccentBrush}" FontSize="23" FontWeight="Bold"/><TextBlock Text="LiveCG" FontSize="23" FontWeight="Bold"/>
     <Border Background="#213F39" CornerRadius="4" Padding="8,3" Margin="12,0"><TextBlock Text="TIMELINE STUDIO" FontSize="10" Foreground="{StaticResource AccentBrush}"/></Border>
    </StackPanel><TextBlock Text="수동 영역 · 다중 효과 · 등장/반복/퇴장 · WebM / OBS 브라우저" Foreground="#93AABA" FontSize="11" Margin="0,4"/></StackPanel>
    <TextBlock x:Name="CreditText" HorizontalAlignment="Right" VerticalAlignment="Top" FontWeight="SemiBold" Margin="0,5"/>

@@ -5,6 +5,8 @@ public static class ProjectSources
     public static void Resolve(ProjectDocument project, string projectPath)
     {
         var folder = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        string[]? manifests = null, bindingFiles = null;
         foreach (var job in project.Jobs)
         {
             var candidate = Path.GetFullPath(job.SourcePath, folder);
@@ -13,12 +15,12 @@ public static class ProjectSources
             if (!string.IsNullOrEmpty(output) && (LinkedOutput.MatchesFlat(output, job.BroadcastId) || BrowserExporter.IsPackage(output))) job.OutputPath = output;
             else
             {
-                var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-                var manifests = Directory.EnumerateFiles(folder, "manifest.json", options).ToArray();
+                manifests ??= Directory.EnumerateFiles(folder, "manifest.json", options).ToArray();
                 job.OutputPath = manifests.Select(Path.GetDirectoryName).FirstOrDefault(path => LinkedOutput.Matches(path!, job.BroadcastId)) ?? "";
                 if (job.OutputPath.Length == 0)
                 {
-                    var bindings = Directory.EnumerateFiles(folder, "binding.json", options)
+                    bindingFiles ??= Directory.EnumerateFiles(folder, "binding.json", options).ToArray();
+                    var bindings = bindingFiles
                         .Select(path => LinkedOutput.FindFlat(path, job.BroadcastId)).OfType<string>().Take(2).ToArray();
                     if (bindings.Length == 1) job.OutputPath = bindings[0];
                 }

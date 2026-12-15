@@ -20,6 +20,7 @@ public enum RegionRole { Object, Group, EffectArea }
 public static class ProductInfo
 {
     public const string Name = "LiveCG-EFF";
+    public const string DisplayName = "SJ-LiveCG";
     public static string Version => typeof(ProductInfo).Assembly.GetName().Version!.ToString(3);
     public static string Credit => "SunjooAn | v" + Version;
     public static string EffectName(EffectKind kind) => kind switch

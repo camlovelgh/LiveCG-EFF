@@ -61,7 +61,7 @@ public partial class MainWindow
             if (expectedSize <= 0) return;
             agreed = MessageBox.Show(this,
                 $"v{version} 업데이트가 있습니다. 다운로드하고 설치를 준비할까요?",
-                "LiveCG-EFF 업데이트", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+                "SJ-LiveCG 업데이트", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
             if (!agreed || token.IsCancellationRequested) return;
 
             staging = Path.Combine(install, ".livecg-update-" + Guid.NewGuid().ToString("N"));
@@ -147,7 +147,7 @@ public partial class MainWindow
                 }
                 catch (Exception error)
                 {
-                    MessageBox.Show(error.Message, "LiveCG-EFF 업데이트", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(error.Message, "SJ-LiveCG 업데이트", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
             Closed += LaunchInstaller;
@@ -159,7 +159,7 @@ public partial class MainWindow
         catch (Exception error)
         {
             if (agreed && IsLoaded)
-                MessageBox.Show(this, error.Message, "LiveCG-EFF 업데이트", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(this, error.Message, "SJ-LiveCG 업데이트", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {

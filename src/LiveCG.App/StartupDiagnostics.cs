@@ -25,7 +25,7 @@ internal static class StartupDiagnostics
             Write($"WPF exception:\n{args.Exception}");
             var path = _logPath ?? "로그를 기록할 수 없습니다.";
             MessageBox.Show($"{args.Exception.GetBaseException().Message}\n\n진단 기록\n{path}",
-                $"LiveCG-EFF 시작 진단 · {ProductInfo.Credit}", MessageBoxButton.OK, MessageBoxImage.Error);
+                $"SJ-LiveCG 시작 진단 · {ProductInfo.Credit}", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
         EventManager.RegisterClassHandler(typeof(MainWindow), FrameworkElement.LoadedEvent,
