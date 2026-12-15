@@ -120,11 +120,31 @@ public partial class MainWindow
         if(pending.GroupBy(x=>x.Region).Any(g=>g.Key.Clips.Count+g.Count()>4000))throw new InvalidDataException("영역당 클립은 최대4,000개입니다.");
         return pending;
     }
+    private void AlignStarts(object sender,RoutedEventArgs e)
+    {
+        if(_busy||_playing||_current is null||!CommitClip(true))return;
+        var clips=TimelineEditor.SelectedClips.Select(x=>x.Clip).ToList();
+        if(clips.Count==0&&_clip is not null)clips.Add(_clip);
+        if(clips.Count==0){Notify("정렬할 효과를 선택하세요.");return;}
+        try
+        {
+            var targets=clips.Select(clip=>{
+                var copy=clip.Copy();
+                TimelineRules.SetTiming(copy,_time,copy.Duration,_video.Fps);
+                return copy;
+            }).ToArray();
+            BeginGesture();
+            for(int i=0;i<clips.Count;i++)clips[i].Start=targets[i].Start;
+            MarkEdited();EndGesture(true);RefreshTimeline();LoadClipFields();
+            Notify($"{clips.Count}개 효과의 시작점을 커서에 맞췄습니다.");
+        }
+        catch(Exception ex){Error(ex);}
+    }
     private void AddTimelineMenu()
     {
         var menu=new ContextMenu();
         void Item(string text,RoutedEventHandler action){var item=new MenuItem{Header=text};item.Click+=action;menu.Items.Add(item);}
-        Item("효과 복사  Ctrl+C",CopyClip);Item("현재 커서에 붙여넣기  Ctrl+V",PasteClip);
+        Item("선택 효과 시작점을 커서에 맞춤",AlignStarts);Item("효과 복사  Ctrl+C",CopyClip);Item("현재 커서에 붙여넣기  Ctrl+V",PasteClip);
         Item("선택 효과 삭제  Delete",DeleteClip);menu.Items.Add(new Separator());Item("되돌리기  Ctrl+Z",UndoEdit);Item("다시 실행  Ctrl+Shift+Z",RedoEdit);
         Item("✂ 커서에서 분할  Ctrl+K",SplitClips);
         foreach(var section in new[]{ClipSection.Intro,ClipSection.Loop,ClipSection.Exit,ClipSection.Auto}){var s=section;Item(SectionRules.Name(s)+" 구간에 배정",(_,_)=>AssignTimelineSection(s));}

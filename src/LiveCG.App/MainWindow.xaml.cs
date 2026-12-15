@@ -62,7 +62,7 @@ public partial class MainWindow : Window
         TimelineEditor.MoveLayerRequested+=MoveLayer;TimelineEditor.ToggleLayerRequested+=ToggleLayer;
         _clock.Tick+=(_,_)=>TickPlayback();
         InitializePlayback();InitializeGroups();InitializeMouseProperties();InitializeSoftness();InitializeLayerPanel();LoadUserDefaults();_loading=false;ShowVideo();ShowEditorOptions();SelectRegion(null);TimelineEditor.SetJob(null,_video);ResetHistory();InitializeWorkspace();_clock.Start();
-        Loaded+=async(_,_)=>{var paths=Environment.GetCommandLineArgs().Skip(1).Where(SourceImage.Supported).ToArray();if(paths.Length>0)await ImportAsync(paths);};
+        Loaded+=async(_,_)=>{StartRecovery();var paths=Environment.GetCommandLineArgs().Skip(1).Where(SourceImage.Supported).ToArray();if(paths.Length>0)await ImportAsync(paths);};
     }
     private VideoOptions ResolvedVideo=>_current is null?TimelineRules.Resolve([], _video):TimelineRules.Resolve(_current,_video);
     private static void Choices(ComboBox box,string[] values){foreach(var value in values)box.Items.Add(value);}
@@ -527,11 +527,50 @@ public partial class MainWindow : Window
         {var defaults=new AppDefaults{Playback=PlaybackSections.NewDefault()};DocumentStore.Save(DocumentStore.DefaultsPath,defaults);_video=defaults.Video;_defaultPlayback=defaults.Playback;_defaultEffect=defaults.Effect;_defaultClipDuration=defaults.ClipDuration;_defaultLoop=false;_defaultLoopPeriod=1;_defaultMotion=null;_editor=defaults.Editor;ShowVideo();ShowEditorOptions();LoadClipFields();Notify("기본값을 복원했습니다.");}
         catch(Exception ex){Error(ex);}
     }
+    private readonly DispatcherTimer _checkpoint=new(DispatcherPriority.ApplicationIdle){Interval=TimeSpan.FromSeconds(30)};
+    private readonly string _checkpointPath=Path.Combine(DocumentStore.DataDirectory,"Recovery",$"session-{Environment.ProcessId}-{Guid.NewGuid():N}.json");
+    private Task _checkpointWrite=Task.CompletedTask;
+    private void ClearCheckpoint()
+    {
+        try{_checkpointWrite.GetAwaiter().GetResult();File.Delete(_checkpointPath);}
+        catch(Exception ex){Debug.WriteLine(ex);}
+    }
+    private void StartRecovery()
+    {
+        try
+        {
+            var directory=new DirectoryInfo(Path.GetDirectoryName(_checkpointPath)!);
+            if(directory.Exists)foreach(var file in directory.GetFiles("session-*.json").OrderByDescending(f=>f.LastWriteTimeUtc)){
+                if(!int.TryParse(file.Name.Split('-')[1],out var pid))continue;
+                try{using var process=Process.GetProcessById(pid);if(!process.HasExited)continue;}catch(ArgumentException){}
+                var result=MessageBox.Show(this,$"{file.LastWriteTime:g}에 자동 저장한 작업을 복구할까요?\n아니요를 선택하면 해당 복구본을 삭제합니다. 취소하면 보관합니다.","작업 복구",MessageBoxButton.YesNoCancel);
+                if(result==MessageBoxResult.Cancel)break;
+                if(result==MessageBoxResult.Yes){
+                    var document=DocumentStore.Load<ProjectDocument>(file.FullName);
+                    ApplyDocument(document);_projectPath=null;_dirty=true;
+                    DocumentStore.Save(_checkpointPath,document);
+                    file.Delete();Notify("복구했습니다. 새 작업 파일로 저장하세요.");break;
+                }
+                file.Delete();
+            }
+        }
+        catch(Exception ex){Notify("복구본 확인 실패 · "+ex.Message);}
+        _checkpoint.Tick+=async(_,_)=>{
+            if(!_checkpointWrite.IsCompleted||_loading||_busy||_playing)return;
+            if(!_dirty||_jobs.Count==0){if(File.Exists(_checkpointPath))ClearCheckpoint();return;}
+            try{
+                var snapshot=CaptureProject();
+                _checkpointWrite=Task.Run(()=>DocumentStore.Save(_checkpointPath,snapshot));
+                await _checkpointWrite;
+            }catch(Exception ex){Notify("복구본 저장 실패 · "+ex.Message);}
+        };
+        _checkpoint.Start();
+    }
     private bool SaveProjectInternal()
     {
         if(!CommitClip(true)||!CommitRegion(true)||!CommitMask(true)||!CommitVideo(true))return false;
         var dialog=new SaveFileDialog{Filter="LiveCG 작업|*.livecg.json",FileName=Path.GetFileName(_projectPath??"방송자막.livecg.json")};if(dialog.ShowDialog(this)!=true)return false;
-        try{DocumentStore.Save(dialog.FileName,ProjectSources.ForSave(CaptureProject(),dialog.FileName));_projectPath=dialog.FileName;_dirty=false;Notify("작업과 타임라인을 저장했습니다.");return true;}
+        try{DocumentStore.Save(dialog.FileName,ProjectSources.ForSave(CaptureProject(),dialog.FileName));_projectPath=dialog.FileName;_dirty=false;ClearCheckpoint();Notify("작업과 타임라인을 저장했습니다.");return true;}
         catch(Exception ex){Error(ex);return false;}
     }
     private void SaveProject(object sender,RoutedEventArgs e){if(!_busy)SaveProjectInternal();}
@@ -544,7 +583,7 @@ public partial class MainWindow : Window
     private void NewProject(object sender,RoutedEventArgs e)
     {
         if(_busy||!ConfirmDiscard())return;
-        _region=null;_clip=null;_current=null;_jobs.Clear();_projectPath=null;Preview.ClearCopiedRegions();LoadUserDefaults();ShowVideo();DisplayJob(null);ShowEditorOptions();RefreshFiles();_dirty=false;ResetHistory();
+        _region=null;_clip=null;_current=null;_jobs.Clear();_projectPath=null;ClearCheckpoint();Preview.ClearCopiedRegions();LoadUserDefaults();ShowVideo();DisplayJob(null);ShowEditorOptions();RefreshFiles();_dirty=false;ResetHistory();
     }
     private void OpenProject(object sender,RoutedEventArgs e)
     {
@@ -553,7 +592,7 @@ public partial class MainWindow : Window
         {
             var doc=DocumentStore.Load<ProjectDocument>(dialog.FileName);
             ProjectSources.Resolve(doc,dialog.FileName);
-            ApplyDocument(doc);_projectPath=dialog.FileName;_dirty=false;Notify(EffectCompatibilityMessage(doc.Jobs.SelectMany(j=>j.Regions))??"영역·타임라인·영상 옵션을 복원했습니다.");
+            ApplyDocument(doc);_projectPath=dialog.FileName;_dirty=false;ClearCheckpoint();Notify(EffectCompatibilityMessage(doc.Jobs.SelectMany(j=>j.Regions))??"영역·타임라인·영상 옵션을 복원했습니다.");
         }catch(Exception ex){Error(ex);}
     }
     public void ApplyDocument(ProjectDocument document,bool resetHistory=true)
@@ -655,7 +694,7 @@ public partial class MainWindow : Window
     {
         if(_busy){e.Cancel=true;_workCts?.Cancel();Notify("현재 작업을 취소하고 있습니다. 멈춘 뒤 다시 닫으세요.");return;}
         if(!ConfirmStudiosClose()||!ConfirmDiscard()){e.Cancel=true;return;}
-        CloseWorkspace();_clock.Stop();(Resources["LayerThumbnail"] as IDisposable)?.Dispose();Preview.Dispose();foreach(var t in _thumbnails)t.Dispose();
+        _checkpoint.Stop();ClearCheckpoint();CloseWorkspace();_clock.Stop();(Resources["LayerThumbnail"] as IDisposable)?.Dispose();Preview.Dispose();foreach(var t in _thumbnails)t.Dispose();
     }
     private void ShowHelp(object sender,RoutedEventArgs e)=>MessageBox.Show(this,
         "최초 제작: 이미지 추가 → 효과 적용 → 좌측 출력 설정에서 OBS 출력 → 작업 저장. OBS에 자료명.html을 등록하세요.\n\n"+
