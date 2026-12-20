@@ -21,6 +21,33 @@
     <Trigger Property="IsDragging" Value="True"><Setter Property="Background" Value="#6DFFD0"/></Trigger>
    </Style.Triggers>
   </Style>
+  <Style x:Key="FavoriteFilterToggleStyle" TargetType="ToggleButton">
+   <Setter Property="Background" Value="#1B2B3A"/>
+   <Setter Property="Foreground" Value="#7F97A9"/>
+   <Setter Property="BorderBrush" Value="#354A5C"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="FontWeight" Value="Bold"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ToggleButton">
+      <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Chrome" Property="BorderBrush" Value="#7FA6BE"/>
+       </Trigger>
+       <Trigger Property="IsChecked" Value="True">
+        <Setter TargetName="Chrome" Property="Background" Value="#3E351A"/>
+        <Setter TargetName="Chrome" Property="BorderBrush" Value="#E6B84C"/>
+        <Setter Property="Foreground" Value="#FFD666"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
  </Window.Resources>
  <Grid Margin="14" Background="#0C1520">
   <Grid.RowDefinitions><RowDefinition Height="54"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="24"/></Grid.RowDefinitions>
@@ -167,14 +194,14 @@
    <Grid x:Name="EffectsHost" Grid.Column="4" Grid.RowSpan="3">
 <Border x:Name="EffectsPanel" Background="{StaticResource PanelBrush}" CornerRadius="8" Padding="10">
  <Grid x:Name="PropertiesLayout" SizeChanged="PropertiesLayoutChanged">
-  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition x:Name="LayerPanelRow" Height="240" MinHeight="110"/><RowDefinition Height="6"/><RowDefinition Height="*" MinHeight="160"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <Border Grid.Row="0" x:Name="PropertiesHeader" Background="#12212E" BorderBrush="#355568" BorderThickness="1" CornerRadius="5" Padding="6,5" Margin="0,0,0,5">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition x:Name="LayerPanelRow" Height="136" MinHeight="110"/><RowDefinition Height="6"/><RowDefinition Height="*" MinHeight="160"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <Border Grid.Row="0" x:Name="PropertiesHeader" Background="#12212E" BorderBrush="#355568" BorderThickness="1" CornerRadius="5" Padding="6,4" Margin="0,0,0,4">
    <StackPanel>
     <DockPanel>
-     <Button DockPanel.Dock="Right" Content="창 분리" Click="DetachEffects" Padding="7,3" Margin="4,0,0,0"/>
+     <Button x:Name="DetachEffectsButton" DockPanel.Dock="Right" Content="창 분리" Click="DetachEffects" Padding="7,2" Margin="4,0,0,0"/>
      <TextBlock Text="03  레이어 / 효과 속성" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
     </DockPanel>
-    <TextBlock x:Name="ContextPathText" Text="영역이나 클립을 선택하세요" Foreground="#7FE9C5" Margin="2,4,2,3" TextTrimming="CharacterEllipsis"/>
+    <TextBlock x:Name="ContextPathText" Text="영역이나 클립을 선택하세요" Foreground="#7FE9C5" Margin="2,3,2,2" TextTrimming="CharacterEllipsis"/>
     <WrapPanel>
      <Button x:Name="HeaderCopyButton" Content="복사" Click="CopyClip" Padding="6,2" FontSize="11" ToolTip="선택한 효과 클립 또는 마스크를 복사합니다. (Ctrl+C)"/>
      <Button x:Name="HeaderPasteButton" Content="붙여넣기" Click="PasteClip" IsEnabled="False" Padding="6,2" FontSize="11" ToolTip="복사한 효과 클립 또는 마스크를 붙여넣습니다. (Ctrl+V)"/>
@@ -218,36 +245,44 @@
    <TabItem Header="기본 효과" Width="Auto" Grid.ColumnSpan="2">
     <DockPanel>
      <StackPanel DockPanel.Dock="Top">
-      <Button x:Name="BlurFocusButton" Content="순차 블러 강조" Click="EditBlurFocus" Background="{StaticResource AccentBrush}" Foreground="#10241D" FontWeight="Bold" ToolTip="블러 영역, 강조 순서와 전환 미리보기"/>
-      <DockPanel Margin="2,4,2,2">
-       <ToggleButton x:Name="BasicFavoriteFilterButton" DockPanel.Dock="Right" Content="★" Width="28" Padding="0,2" Margin="4,0,0,0" Click="EffectCatalogFilterChanged" ToolTip="즐겨찾기한 기본 효과만 보기"/>
-       <TextBox x:Name="BasicEffectSearchBox" ToolTip="기본 효과 이름 검색" TextChanged="EffectCatalogFilterChanged"/>
+      <Button x:Name="BlurFocusButton" Content="순차 블러 강조" Click="EditBlurFocus" Background="{StaticResource AccentBrush}" Foreground="#10241D" FontWeight="Bold" FontSize="11" Padding="8,3" Margin="2,1,2,2" ToolTip="블러 영역, 강조 순서와 전환 미리보기"/>
+      <DockPanel Margin="2,2,2,2">
+       <ToggleButton x:Name="BasicFavoriteFilterButton" Style="{StaticResource FavoriteFilterToggleStyle}" DockPanel.Dock="Right" Content="★" Width="28" Padding="0,2" Margin="4,0,0,0" Click="EffectCatalogFilterChanged" ToolTip="즐겨찾기한 기본 효과만 보기"/>
+       <Grid>
+        <TextBox x:Name="BasicEffectSearchBox" ToolTip="기본 효과 이름 검색" TextChanged="EffectCatalogFilterChanged"/>
+        <TextBlock Text="효과 검색..." IsHitTestVisible="False" Foreground="#7A95A8" FontSize="11" VerticalAlignment="Center" Margin="7,0,0,0">
+         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text.Length, ElementName=BasicEffectSearchBox}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+        </TextBlock>
+       </Grid>
       </DockPanel>
       <WrapPanel>
-       <Button Style="{StaticResource AppendEffectButton}" Click="AddClip"/>
-       <Button Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/>
+       <Button Style="{StaticResource AppendEffectButton}" Click="AddClip" Padding="6,3" FontSize="11"/>
+       <Button Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor" Padding="6,3" FontSize="11"/>
        <Button x:Name="RestoreHiddenBasicButton" Content="숨김 복원" Click="RestoreHiddenBasicEffects" Visibility="Collapsed" Padding="6,3" FontSize="11" ToolTip="목록에서 숨긴 기본 효과를 다시 표시합니다."/>
       </WrapPanel>
-      <TextBlock Text="썸네일 클릭: 효과 적용 · 우클릭: 즐겨찾기 / 숨기기" TextWrapping="Wrap" Foreground="#A7BBC9" FontSize="10" Margin="4,2"/>
+      <TextBlock Text="썸네일 클릭: 효과 적용 · 우클릭: 즐겨찾기 / 숨기기" TextWrapping="Wrap" Foreground="#A7BBC9" FontSize="10" Margin="4,1,4,2"/>
      </StackPanel><ScrollViewer VerticalScrollBarVisibility="Auto"><UniformGrid x:Name="EffectsGrid" Columns="3"/></ScrollViewer>
     </DockPanel>
    </TabItem>
    <TabItem Header="NEW 효과" Width="Auto" Grid.Column="2" Grid.ColumnSpan="2">
     <DockPanel>
      <StackPanel DockPanel.Dock="Top">
-      <DockPanel Margin="2,3,2,2">
-       <ToggleButton x:Name="NewFavoriteFilterButton" DockPanel.Dock="Right" Content="★" Width="28" Padding="0,2" Margin="4,0,0,0" Click="EffectCatalogFilterChanged" ToolTip="즐겨찾기한 NEW 효과만 보기"/>
-       <TextBox x:Name="NewEffectSearchBox" ToolTip="NEW 효과 / 모션 프리셋 / 사용자 효과 검색" TextChanged="EffectCatalogFilterChanged"/>
+      <DockPanel Margin="2,2,2,2">
+       <ToggleButton x:Name="NewFavoriteFilterButton" Style="{StaticResource FavoriteFilterToggleStyle}" DockPanel.Dock="Right" Content="★" Width="28" Padding="0,2" Margin="4,0,0,0" Click="EffectCatalogFilterChanged" ToolTip="즐겨찾기한 NEW 효과만 보기"/>
+       <Grid>
+        <TextBox x:Name="NewEffectSearchBox" ToolTip="NEW 효과 / 모션 프리셋 / 사용자 효과 검색" TextChanged="EffectCatalogFilterChanged"/>
+        <TextBlock Text="효과 검색..." IsHitTestVisible="False" Foreground="#7A95A8" FontSize="11" VerticalAlignment="Center" Margin="7,0,0,0">
+         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text.Length, ElementName=NewEffectSearchBox}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+        </TextBlock>
+       </Grid>
       </DockPanel>
-      <WrapPanel>
-       <Button x:Name="AppendNewEffectButton" Style="{StaticResource AppendEffectButton}" Click="AddClip"/>
-       <Button x:Name="NewEffectAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/>
-       <Button x:Name="RestoreHiddenNewButton" Content="숨김 복원" Click="RestoreHiddenNewEffects" Visibility="Collapsed" Padding="6,3" FontSize="11" ToolTip="숨긴 NEW 효과 및 번들 프리셋을 다시 표시합니다."/>
-      </WrapPanel>
-      <WrapPanel Margin="0,2,0,2">
+      <WrapPanel Margin="0,1,0,2">
+       <Button x:Name="AppendNewEffectButton" Style="{StaticResource AppendEffectButton}" Click="AddClip" Padding="6,3" FontSize="11"/>
+       <Button x:Name="NewEffectAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor" Padding="6,3" FontSize="11"/>
        <Button x:Name="SaveCustomNewEffectButton" Content="＋ 현재 효과 저장" Click="SaveCustomNewEffect" Padding="6,3" FontSize="11" ToolTip="선택한 영역의 효과 클립을 사용자 NEW 효과(.lcgeffect.json)로 저장합니다."/>
        <Button x:Name="ImportCustomNewEffectButton" Content="가져오기" Click="ImportCustomNewEffect" Padding="6,3" FontSize="11" ToolTip=".lcgeffect.json 파일을 사용자 NEW 효과로 가져옵니다."/>
        <Button x:Name="DeleteCustomNewEffectButton" Content="삭제" Click="DeleteCustomNewEffect" IsEnabled="False" Padding="6,3" FontSize="11" ToolTip="선택한 사용자 NEW 효과를 삭제합니다."/>
+       <Button x:Name="RestoreHiddenNewButton" Content="숨김 복원" Click="RestoreHiddenNewEffects" Visibility="Collapsed" Padding="6,3" FontSize="11" ToolTip="숨긴 NEW 효과 및 번들 프리셋을 다시 표시합니다."/>
       </WrapPanel>
      </StackPanel>
      <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
@@ -403,31 +438,33 @@
     </TabControl>
    </TabItem>
   </TabControl>
-  <Border x:Name="QuickClipBar" Grid.Row="4" Background="#12212E" BorderBrush="#355568" BorderThickness="1" CornerRadius="5" Padding="6,4" Margin="0,5,0,0">
+  <Border x:Name="QuickClipBar" Grid.Row="4" Background="#12212E" BorderBrush="#355568" BorderThickness="1" CornerRadius="5" Padding="6,3" Margin="0,4,0,0">
    <StackPanel>
-    <DockPanel Margin="0,0,0,3">
-     <Button DockPanel.Dock="Right" Content="세부 속성 ▸" Click="OpenClipPropertiesTab" Padding="6,2" FontSize="10" Margin="4,0,0,0"/>
+    <DockPanel Margin="0,0,0,2">
+     <Button DockPanel.Dock="Right" Content="세부 속성 ▸" Click="OpenClipPropertiesTab" Padding="6,1" FontSize="10" Margin="4,0,0,0"/>
      <CheckBox x:Name="QuickLoopCheck" DockPanel.Dock="Right" Content="반복" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center" Checked="QuickLoopChanged" Unchecked="QuickLoopChanged"/>
      <TextBlock x:Name="QuickClipTitle" Text="빠른 조정 · 효과를 선택하세요" Foreground="#7FE9C5" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
     </DockPanel>
-    <Grid Margin="0,1">
-     <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="68"/></Grid.ColumnDefinitions>
-     <TextBlock Text="강도" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center"/>
-     <Slider x:Name="QuickStrengthSlider" Grid.Column="1" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True" Value="2" VerticalAlignment="Center" Margin="4,0" ValueChanged="StrengthSliderChanged" MouseDoubleClick="ResetStrengthSlider" ToolTip="강도 슬라이더 · 더블클릭 시 기본값(중) 복원"/>
-     <ComboBox x:Name="QuickStrengthBox" Grid.Column="2" Width="64" Height="24" Padding="4,1" FontSize="11" SelectionChanged="QuickStrengthChanged"/>
-    </Grid>
-    <Grid Margin="0,1">
-     <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="68"/></Grid.ColumnDefinitions>
-     <TextBlock Text="속도" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center"/>
-     <Slider x:Name="QuickSpeedSlider" Grid.Column="1" Minimum="0.25" Maximum="4" SmallChange="0.05" LargeChange="0.25" Value="1" VerticalAlignment="Center" Margin="4,0" ValueChanged="SpeedSliderChanged" MouseDoubleClick="ResetSpeedSlider" ToolTip="속도 슬라이더 · 더블클릭 시 기본값(1) 복원"/>
-     <ComboBox x:Name="QuickSpeedBox" Grid.Column="2" Width="64" Height="24" Padding="4,1" FontSize="11" IsEditable="True" LostFocus="QuickSpeedEdited" SelectionChanged="QuickSpeedChanged"/>
-    </Grid>
-    <Grid Margin="0,1">
-     <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="68"/></Grid.ColumnDefinitions>
-     <TextBlock Text="시간" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center"/>
-     <Slider x:Name="QuickDurationSlider" Grid.Column="1" Minimum="0.2" Maximum="10" SmallChange="0.1" LargeChange="0.5" Value="1" VerticalAlignment="Center" Margin="4,0" ValueChanged="DurationSliderChanged" MouseDoubleClick="ResetDurationSlider" ToolTip="길이(초) 슬라이더 · 더블클릭 시 기본값(1초) 복원"/>
-     <TextBlock x:Name="QuickDurationValueText" Grid.Column="2" Text="1초" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0"/>
-    </Grid>
+    <UniformGrid x:Name="QuickSlidersGrid" Columns="1">
+     <Grid Margin="0,0,6,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/><ColumnDefinition Width="64"/></Grid.ColumnDefinitions>
+      <TextBlock Text="강도" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center"/>
+      <Slider x:Name="QuickStrengthSlider" Grid.Column="1" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True" Value="2" VerticalAlignment="Center" Margin="3,0" ValueChanged="StrengthSliderChanged" MouseDoubleClick="ResetStrengthSlider" ToolTip="강도 슬라이더 · 더블클릭 시 기본값(중) 복원"/>
+      <ComboBox x:Name="QuickStrengthBox" Grid.Column="2" Width="62" Height="22" Padding="3,0" FontSize="11" SelectionChanged="QuickStrengthChanged"/>
+     </Grid>
+     <Grid Margin="0,0,6,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/><ColumnDefinition Width="64"/></Grid.ColumnDefinitions>
+      <TextBlock Text="속도" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center"/>
+      <Slider x:Name="QuickSpeedSlider" Grid.Column="1" Minimum="0.25" Maximum="4" SmallChange="0.05" LargeChange="0.25" Value="1" VerticalAlignment="Center" Margin="3,0" ValueChanged="SpeedSliderChanged" MouseDoubleClick="ResetSpeedSlider" ToolTip="속도 슬라이더 · 더블클릭 시 기본값(1) 복원"/>
+      <ComboBox x:Name="QuickSpeedBox" Grid.Column="2" Width="62" Height="22" Padding="3,0" FontSize="11" IsEditable="True" LostFocus="QuickSpeedEdited" SelectionChanged="QuickSpeedChanged"/>
+     </Grid>
+     <Grid Margin="0,0,2,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/><ColumnDefinition Width="46"/></Grid.ColumnDefinitions>
+      <TextBlock Text="시간" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center"/>
+      <Slider x:Name="QuickDurationSlider" Grid.Column="1" Minimum="0.2" Maximum="10" SmallChange="0.1" LargeChange="0.5" Value="1" VerticalAlignment="Center" Margin="3,0" ValueChanged="DurationSliderChanged" MouseDoubleClick="ResetDurationSlider" ToolTip="길이(초) 슬라이더 · 더블클릭 시 기본값(1초) 복원"/>
+      <TextBlock x:Name="QuickDurationValueText" Grid.Column="2" Text="1초" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,2,0"/>
+     </Grid>
+    </UniformGrid>
    </StackPanel>
   </Border>
  </Grid>

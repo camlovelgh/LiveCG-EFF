@@ -81,8 +81,9 @@ public partial class MainWindow
     {
         if(_busy)return;if(_effectsWindow is not null){_effectsWindow.Activate();return;}
         _effectsWindow=FloatPanel(EffectsHost,EffectsPanel,"효과 보관함 / 클립",_workspace.Effects,saved=>
-        {_workspace.Effects=saved;_effectsWindow=null;foreach(var thumb in _thumbnails)thumb.Height=72;EditorGrid.ColumnDefinitions[4].MinWidth=280;EffectsWidthSplitter.Visibility=Visibility.Visible;EditorGrid.ColumnDefinitions[3].Width=new GridLength(10);ApplyPanelSizes();});
-        foreach(var thumb in _thumbnails)thumb.Height=128;
+        {_workspace.Effects=saved;_effectsWindow=null;if(DetachEffectsButton is not null)DetachEffectsButton.Visibility=Visibility.Visible;foreach(var thumb in _thumbnails)thumb.Height=56;EditorGrid.ColumnDefinitions[4].MinWidth=280;EffectsWidthSplitter.Visibility=Visibility.Visible;EditorGrid.ColumnDefinitions[3].Width=new GridLength(10);ApplyPanelSizes();});
+        if(DetachEffectsButton is not null)DetachEffectsButton.Visibility=Visibility.Collapsed;
+        foreach(var thumb in _thumbnails)thumb.Height=64;
         _effectsWindow.MinHeight=580;EditorGrid.ColumnDefinitions[4].MinWidth=0;EditorGrid.ColumnDefinitions[4].MaxWidth=double.PositiveInfinity;EditorGrid.ColumnDefinitions[4].Width=new GridLength(0);EditorGrid.ColumnDefinitions[3].Width=new GridLength(0);EffectsWidthSplitter.Visibility=Visibility.Collapsed;ApplyPanelSizes();
     }
     private void ResetWorkspace(object sender,RoutedEventArgs e)

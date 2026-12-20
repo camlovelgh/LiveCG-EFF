@@ -176,7 +176,7 @@ public sealed class EffectThumbnail : SKElement, IDisposable
     public bool Selected { get; set; }
     public EffectThumbnail(EffectKind kind)
     {
-        Kind=kind;Height=72;Margin=new Thickness(3);Cursor=System.Windows.Input.Cursors.Hand;
+        Kind=kind;Height=56;Margin=new Thickness(2);Cursor=System.Windows.Input.Cursors.Hand;
         _sample=new SKBitmap(280,140);
         using(var c=new SKCanvas(_sample))
         {
@@ -196,12 +196,12 @@ public sealed class EffectThumbnail : SKElement, IDisposable
     private void Paint(object? sender,SKPaintSurfaceEventArgs e)
     {
         var c=e.Surface.Canvas;c.Clear(Selected?new SKColor(50,140,114):new SKColor(38,54,70));
-        c.Save();c.ClipRect(SKRect.Create(3,3,e.Info.Width-6,e.Info.Height*.72f));var scale=Math.Min((e.Info.Width-6)/280f,(e.Info.Height*.72f)/140f);c.Translate((e.Info.Width-280*scale)/2,3);c.Scale(scale);
+        c.Save();c.ClipRect(SKRect.Create(2,2,e.Info.Width-4,e.Info.Height*.68f));var scale=Math.Min((e.Info.Width-4)/280f,(e.Info.Height*.68f)/140f);c.Translate((e.Info.Width-280*scale)/2,2);c.Scale(scale);
         _scene.Draw(c,[_region],_time%2.25);c.Restore();
         using var p=new SKPaint{Color=SKColors.White,IsAntialias=true};
-        using var font=new SKFont(LabelTypeface,Math.Max(10,e.Info.Height*.16f));
-        c.DrawText(ProductInfo.EffectName(Kind),6,e.Info.Height-5,font,p);
-        if(ProductInfo.IsNewEffect(Kind)){p.Color=new SKColor(255,255,255);using var badge=new SKPaint{Color=new SKColor(255,95,112),IsAntialias=true};var rect=SKRect.Create(e.Info.Width-39,4,35,17);c.DrawRoundRect(rect,4,4,badge);using var labelFont=new SKFont(AccentTypeface,9);c.DrawText("NEW",rect.Left+5,rect.Top+12,labelFont,p);}
+        using var font=new SKFont(LabelTypeface,Math.Clamp(e.Info.Height*.17f,9.5f,11.5f));
+        c.DrawText(ProductInfo.EffectName(Kind),5,e.Info.Height-4,font,p);
+        if(ProductInfo.IsNewEffect(Kind)){p.Color=new SKColor(255,255,255);using var badge=new SKPaint{Color=new SKColor(255,95,112),IsAntialias=true};var rect=SKRect.Create(e.Info.Width-33,3,30,14);c.DrawRoundRect(rect,3,3,badge);using var labelFont=new SKFont(AccentTypeface,8);c.DrawText("NEW",rect.Left+4,rect.Top+10,labelFont,p);}
     }
     public void Dispose(){Unregister(this);_scene.Dispose();_sample.Dispose();}
 }

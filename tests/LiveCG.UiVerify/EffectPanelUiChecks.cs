@@ -206,5 +206,29 @@ internal static class EffectPanelUiChecks
             && Math.Abs(restoredClip.Options.Speed - 1.0) < 1e-6
             && Math.Abs(restoredClip.Duration - 1.0) < 0.05,
             "double-clicking strength, speed, and duration sliders resets each property to its default");
+
+        // 5. Compact default layer height, detach button hiding, and responsive grid/QuickClipBar columns
+        var detachBtn = C<Button>("DetachEffectsButton");
+        var quickGrid = C<UniformGrid>("QuickSlidersGrid");
+        Call("DetachEffects", window, new RoutedEventArgs());
+        Pump();
+        var detached = window.DetachedEffectsWindow;
+        var wideDetachedCols = false;
+        var wideQuickCols = false;
+        var detachHidden = detachBtn.Visibility == Visibility.Collapsed;
+        if (detached is not null)
+        {
+            detached.Width = 920;
+            detached.UpdateLayout();
+            Pump();
+            wideDetachedCols = C<UniformGrid>("EffectsGrid").Columns >= 5 && C<UniformGrid>("NewEffectsGrid").Columns >= 5;
+            wideQuickCols = quickGrid.Columns == 3;
+            detached.Close();
+            Pump();
+        }
+        check(detachHidden && detachBtn.Visibility == Visibility.Visible,
+            "detach button hides while 03 window is detached and reappears when returned");
+        check(wideDetachedCols && wideQuickCols && quickGrid.Columns == 1,
+            "wide detached panel expands effect grid columns and switches QuickClipBar to single-row 3-column layout");
     }
 }

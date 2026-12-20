@@ -8,7 +8,7 @@ using LiveCG.Core;
 namespace LiveCG.App;
 public partial class MainWindow
 {
-    private double _layerPanelHeight=240,_rightPanelWidth=335,_leftPanelWidth=280;
+    private double _layerPanelHeight=136,_rightPanelWidth=335,_leftPanelWidth=280;
     private bool _panelLayoutBusy,_panelDragging;
     private Point _layerDragStart;private EffectRegion? _layerDragSource,_layerMenuTarget;
     private ListBoxItem? _layerDropItem;
@@ -160,9 +160,10 @@ public partial class MainWindow
             {
                 var head=PropertiesLayout.RowDefinitions[0].ActualHeight;
                 var footer=PropertiesLayout.RowDefinitions[4].ActualHeight;
-                var maxHeight=Math.Max(110,Math.Min(480,PropertiesLayout.ActualHeight-head-footer-166));
+                var maxHeight=Math.Max(110,Math.Min(340,PropertiesLayout.ActualHeight-head-footer-166));
                 var nextHeight=Math.Min(_layerPanelHeight,maxHeight);
                 if(Math.Abs(LayerPanelRow.Height.Value-nextHeight)>0.5)LayerPanelRow.Height=new GridLength(nextHeight);
+                UpdatePropertiesResponsiveLayout();
             }
             if(EditorGrid is not null&&EditorGrid.ActualWidth>0)
             {
@@ -241,6 +242,17 @@ public partial class MainWindow
             }
         }finally{_panelLayoutBusy=false;}
     }
+    private void UpdatePropertiesResponsiveLayout()
+    {
+        if (PropertiesLayout is null) return;
+        var width = PropertiesLayout.ActualWidth;
+        if (width <= 0) return;
+        var columns = width < 260 ? 2 : width < 460 ? 3 : width < 640 ? 4 : width < 820 ? 5 : 6;
+        if (EffectsGrid is not null && EffectsGrid.Columns != columns) EffectsGrid.Columns = columns;
+        if (NewEffectsGrid is not null && NewEffectsGrid.Columns != columns) NewEffectsGrid.Columns = columns;
+        var quickCols = width >= 780 ? 3 : 1;
+        if (QuickSlidersGrid is not null && QuickSlidersGrid.Columns != quickCols) QuickSlidersGrid.Columns = quickCols;
+    }
     private void PropertiesLayoutChanged(object sender,SizeChangedEventArgs e)=>ApplyPanelSizes();
     private void PanelResizeStarted(object sender,DragStartedEventArgs e){ApplyPanelSizes();_panelDragging=true;}
     private void LayerHeightChanged(object sender,DragCompletedEventArgs e)
@@ -256,7 +268,7 @@ public partial class MainWindow
     private void TimelineSplitterDoubleClick(object sender,MouseButtonEventArgs e)
     {if(_focusMode||_previewWindow is not null)return;if(sender is Thumb { IsDragging:true } t)t.CancelDrag();_panelDragging=false;_timelineHeight=245;ApplyPanelSizes();SaveWorkspace();e.Handled=true;}
     private void LayerSplitterDoubleClick(object sender,MouseButtonEventArgs e)
-    {if(sender is Thumb { IsDragging:true } t)t.CancelDrag();_panelDragging=false;_layerPanelHeight=240;ApplyPanelSizes();SaveWorkspace();e.Handled=true;}
+    {if(sender is Thumb { IsDragging:true } t)t.CancelDrag();_panelDragging=false;_layerPanelHeight=136;ApplyPanelSizes();SaveWorkspace();e.Handled=true;}
     private void TimelineScrollChanged(object sender,ScrollChangedEventArgs e){if(Math.Abs(e.ViewportWidthChange)>.1)TimelineEditor?.Refresh();}
     private void CloseAreaDetails(object sender,RoutedEventArgs e)=>AreaDetailsPopup.IsOpen=false;
     private void ToolbarMouseWheel(object sender,MouseWheelEventArgs e)
