@@ -12,6 +12,15 @@ public sealed record EffectFavorites(HashSet<EffectKind> Effects, HashSet<Guid> 
     }
 }
 
+public sealed record EffectVisibilitySettings(HashSet<EffectKind> HiddenEffects, HashSet<Guid> HiddenPresets)
+{
+    public void Validate()
+    {
+        if (HiddenEffects is null || HiddenPresets is null || HiddenEffects.Any(kind => !Enum.IsDefined(kind)) || HiddenPresets.Contains(Guid.Empty))
+            throw new InvalidDataException("효과 숨김 설정 형식을 확인하세요.");
+    }
+}
+
 public class EffectAsset
 {
     public int SchemaVersion { get; set; }=1;
@@ -38,7 +47,10 @@ public static class AssetStore
 {
     public static string DirectoryPath=>Path.Combine(DocumentStore.DataDirectory,"assets");
     public static string PathFor(Guid id)=>Path.Combine(DirectoryPath,id.ToString("N")+".lcgeffect.json");
+    public static string CustomDirectoryPath => Path.Combine(DocumentStore.DataDirectory, "custom-effects");
+    public static string CustomPathFor(Guid id) => Path.Combine(CustomDirectoryPath, id.ToString("N") + ".lcgeffect.json");
     public static IReadOnlyList<EffectAsset> List(out List<string> errors)=>ReadLibrary(DirectoryPath,out errors);
+    public static IReadOnlyList<EffectAsset> ListCustomNew(out List<string> errors) => ReadLibrary(CustomDirectoryPath, out errors);
     public static IReadOnlyList<EffectAsset> ListBundled(out List<string> errors)=>
         ReadLibrary(Path.Combine(AppContext.BaseDirectory,"effects"),out errors);
     private static IReadOnlyList<EffectAsset> ReadLibrary(string directory,out List<string> errors)
@@ -67,11 +79,29 @@ public static class AssetStore
         return list.OrderByDescending(asset=>asset.Favorite).ThenBy(asset=>asset.Name).ToList();
     }
     public static void Save(EffectAsset asset){asset.Validate();DocumentStore.Save(PathFor(asset.Id),asset);}
+    public static void SaveCustomNew(EffectAsset asset)
+    {
+        asset.IsNew = true;
+        asset.Validate();
+        DocumentStore.Save(CustomPathFor(asset.Id), asset);
+    }
     public static EffectAsset Import(string path){var asset=DocumentStore.Load<EffectAsset>(path).Copy(true);asset.IsNew=true;Save(asset);return asset;}
+    public static EffectAsset ImportCustomNew(string path)
+    {
+        var asset = DocumentStore.Load<EffectAsset>(path).Copy(true);
+        asset.IsNew = true;
+        SaveCustomNew(asset);
+        return asset;
+    }
     public static void Remove(Guid id)
     {
         var path=PathFor(id);if(!File.Exists(path))return;var trash=Path.Combine(DirectoryPath,"deleted");Directory.CreateDirectory(trash);
         File.Move(path,Path.Combine(trash,id.ToString("N")+"-"+DateTime.UtcNow.Ticks+".json"));
+    }
+    public static void RemoveCustomNew(Guid id)
+    {
+        var path = CustomPathFor(id);
+        if (File.Exists(path)) File.Delete(path);
     }
     public static List<EffectClip> Instantiate(EffectAsset asset,double start,int fps,bool bundled=false)
     {

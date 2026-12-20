@@ -168,9 +168,21 @@
 <Border x:Name="EffectsPanel" Background="{StaticResource PanelBrush}" CornerRadius="8" Padding="10">
  <Grid x:Name="PropertiesLayout" SizeChanged="PropertiesLayoutChanged">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition x:Name="LayerPanelRow" Height="240" MinHeight="110"/><RowDefinition Height="6"/><RowDefinition Height="*" MinHeight="160"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <StackPanel Grid.Row="0"><WrapPanel><TextBlock Text="03  레이어 / 효과 속성" FontWeight="Bold" FontSize="14"/><Button Content="창 분리" Click="DetachEffects" Padding="7,4"/></WrapPanel><TextBlock x:Name="ContextPathText" Text="영역이나 클립을 선택하세요" Foreground="#7FE9C5" Margin="3,4" TextTrimming="CharacterEllipsis"/>
-   <TextBox x:Name="RegionNameBox" Visibility="Collapsed" LostFocus="RegionPropertiesChanged"/><CheckBox x:Name="RegionLockCheck" Visibility="Collapsed" Checked="RegionPropertiesChanged" Unchecked="RegionPropertiesChanged"/>
-  </StackPanel>
+  <Border Grid.Row="0" x:Name="PropertiesHeader" Background="#12212E" BorderBrush="#355568" BorderThickness="1" CornerRadius="5" Padding="6,5" Margin="0,0,0,5">
+   <StackPanel>
+    <DockPanel>
+     <Button DockPanel.Dock="Right" Content="창 분리" Click="DetachEffects" Padding="7,3" Margin="4,0,0,0"/>
+     <TextBlock Text="03  레이어 / 효과 속성" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
+    </DockPanel>
+    <TextBlock x:Name="ContextPathText" Text="영역이나 클립을 선택하세요" Foreground="#7FE9C5" Margin="2,4,2,3" TextTrimming="CharacterEllipsis"/>
+    <WrapPanel>
+     <Button x:Name="HeaderCopyButton" Content="복사" Click="CopyClip" Padding="6,2" FontSize="11" ToolTip="선택한 효과 클립 또는 마스크를 복사합니다. (Ctrl+C)"/>
+     <Button x:Name="HeaderPasteButton" Content="붙여넣기" Click="PasteClip" IsEnabled="False" Padding="6,2" FontSize="11" ToolTip="복사한 효과 클립 또는 마스크를 붙여넣습니다. (Ctrl+V)"/>
+     <Button x:Name="HeaderResetButton" Content="초기화" Click="ResetSelectedEffect" IsEnabled="False" Padding="6,2" FontSize="11" ToolTip="선택한 효과의 강도·속도·색상·반복 설정을 기본값으로 초기화합니다."/>
+    </WrapPanel>
+    <TextBox x:Name="RegionNameBox" Visibility="Collapsed" LostFocus="RegionPropertiesChanged"/><CheckBox x:Name="RegionLockCheck" Visibility="Collapsed" Checked="RegionPropertiesChanged" Unchecked="RegionPropertiesChanged"/>
+   </StackPanel>
+  </Border>
   <Border Grid.Row="1" x:Name="LayerListPanel" BorderBrush="#3A5667" BorderThickness="1" Background="#111E29" CornerRadius="4" Padding="3">
    <DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="3,1"><TextBlock Text="레이어" FontWeight="Bold"/><TextBlock x:Name="LayerCountText" HorizontalAlignment="Right" Foreground="#9BB5C6"/></DockPanel>
@@ -207,15 +219,36 @@
     <DockPanel>
      <StackPanel DockPanel.Dock="Top">
       <Button x:Name="BlurFocusButton" Content="순차 블러 강조" Click="EditBlurFocus" Background="{StaticResource AccentBrush}" Foreground="#10241D" FontWeight="Bold" ToolTip="블러 영역, 강조 순서와 전환 미리보기"/>
-      <WrapPanel><Button Style="{StaticResource AppendEffectButton}" Click="AddClip"/><Button Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/></WrapPanel>
-      <TextBlock Text="썸네일로 선택 효과 변경 · ＋로 새 효과 추가" TextWrapping="Wrap" Foreground="#A7BBC9" FontSize="10" Margin="4"/>
+      <DockPanel Margin="2,4,2,2">
+       <ToggleButton x:Name="BasicFavoriteFilterButton" DockPanel.Dock="Right" Content="★" Width="28" Padding="0,2" Margin="4,0,0,0" Click="EffectCatalogFilterChanged" ToolTip="즐겨찾기한 기본 효과만 보기"/>
+       <TextBox x:Name="BasicEffectSearchBox" ToolTip="기본 효과 이름 검색" TextChanged="EffectCatalogFilterChanged"/>
+      </DockPanel>
+      <WrapPanel>
+       <Button Style="{StaticResource AppendEffectButton}" Click="AddClip"/>
+       <Button Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/>
+       <Button x:Name="RestoreHiddenBasicButton" Content="숨김 복원" Click="RestoreHiddenBasicEffects" Visibility="Collapsed" Padding="6,3" FontSize="11" ToolTip="목록에서 숨긴 기본 효과를 다시 표시합니다."/>
+      </WrapPanel>
+      <TextBlock Text="썸네일 클릭: 효과 적용 · 우클릭: 즐겨찾기 / 숨기기" TextWrapping="Wrap" Foreground="#A7BBC9" FontSize="10" Margin="4,2"/>
      </StackPanel><ScrollViewer VerticalScrollBarVisibility="Auto"><UniformGrid x:Name="EffectsGrid" Columns="3"/></ScrollViewer>
     </DockPanel>
    </TabItem>
    <TabItem Header="NEW 효과" Width="Auto" Grid.Column="2" Grid.ColumnSpan="2">
     <DockPanel>
      <StackPanel DockPanel.Dock="Top">
-      <WrapPanel><Button x:Name="AppendNewEffectButton" Style="{StaticResource AppendEffectButton}" Click="AddClip"/><Button x:Name="NewEffectAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/></WrapPanel>
+      <DockPanel Margin="2,3,2,2">
+       <ToggleButton x:Name="NewFavoriteFilterButton" DockPanel.Dock="Right" Content="★" Width="28" Padding="0,2" Margin="4,0,0,0" Click="EffectCatalogFilterChanged" ToolTip="즐겨찾기한 NEW 효과만 보기"/>
+       <TextBox x:Name="NewEffectSearchBox" ToolTip="NEW 효과 / 모션 프리셋 / 사용자 효과 검색" TextChanged="EffectCatalogFilterChanged"/>
+      </DockPanel>
+      <WrapPanel>
+       <Button x:Name="AppendNewEffectButton" Style="{StaticResource AppendEffectButton}" Click="AddClip"/>
+       <Button x:Name="NewEffectAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor"/>
+       <Button x:Name="RestoreHiddenNewButton" Content="숨김 복원" Click="RestoreHiddenNewEffects" Visibility="Collapsed" Padding="6,3" FontSize="11" ToolTip="숨긴 NEW 효과 및 번들 프리셋을 다시 표시합니다."/>
+      </WrapPanel>
+      <WrapPanel Margin="0,2,0,2">
+       <Button x:Name="SaveCustomNewEffectButton" Content="＋ 현재 효과 저장" Click="SaveCustomNewEffect" Padding="6,3" FontSize="11" ToolTip="선택한 영역의 효과 클립을 사용자 NEW 효과(.lcgeffect.json)로 저장합니다."/>
+       <Button x:Name="ImportCustomNewEffectButton" Content="가져오기" Click="ImportCustomNewEffect" Padding="6,3" FontSize="11" ToolTip=".lcgeffect.json 파일을 사용자 NEW 효과로 가져옵니다."/>
+       <Button x:Name="DeleteCustomNewEffectButton" Content="삭제" Click="DeleteCustomNewEffect" IsEnabled="False" Padding="6,3" FontSize="11" ToolTip="선택한 사용자 NEW 효과를 삭제합니다."/>
+      </WrapPanel>
      </StackPanel>
      <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
       <UniformGrid x:Name="NewEffectsGrid" Columns="3"/>
@@ -237,6 +270,19 @@
          </WrapPanel>
         </StackPanel>
         </Grid>
+       </Border>
+      </DataTemplate></ListBox.ItemTemplate></ListBox>
+      <TextBlock x:Name="CustomNewEffectsTitle" Text="사용자 NEW 효과" Foreground="#9EDCCB" Visibility="Collapsed" Margin="4,8,4,3"/>
+      <ListBox x:Name="CustomNewEffectsList" Background="Transparent" ScrollViewer.VerticalScrollBarVisibility="Disabled" SelectionChanged="CustomNewEffectSelectionChanged"><ListBox.ItemTemplate><DataTemplate>
+       <Border BorderBrush="#263D4C" BorderThickness="0,0,0,1" Padding="4,4,4,5" Background="Transparent"
+               MouseLeftButtonDown="ApplyCustomNewEffectClicked" ContextMenuOpening="OpenAssetFavoriteMenu" Tag="CustomNew"><Border.ContextMenu><ContextMenu/></Border.ContextMenu>
+        <DockPanel>
+         <Button DockPanel.Dock="Right" Content="삭제" Tag="{Binding}" Click="DeleteCustomNewEffect" Padding="6,2" FontSize="10" VerticalAlignment="Center" Margin="4,0,0,0" ToolTip="이 사용자 NEW 효과를 삭제합니다."/>
+         <StackPanel>
+          <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding Description}" Foreground="#9AB7C7" FontSize="10" TextWrapping="Wrap"/>
+         </StackPanel>
+        </DockPanel>
        </Border>
       </DataTemplate></ListBox.ItemTemplate></ListBox>
      </StackPanel></ScrollViewer>

@@ -19,6 +19,7 @@ public partial class MainWindow
         if(ClipAppearanceSection is not null)ClipAppearanceSection.Visibility=kind is EffectKind.Sweep or EffectKind.Glow or EffectKind.Border or EffectKind.Ripple or EffectKind.Rays or EffectKind.OrbitBurst or EffectKind.DrawCircle or EffectKind.StrikeThrough or EffectKind.Halftone or EffectKind.ColorSplit or EffectKind.PaperCorner or EffectKind.Pollen or EffectKind.Steam
             or EffectKind.StampImpact or EffectKind.HeartbeatPulse or EffectKind.MarkerSwipe or EffectKind.NeonBorderChase or EffectKind.UrgencyGauge or EffectKind.StarTwinkle ? Visibility.Visible : Visibility.Collapsed;
         if(ClipSectionChoice is not null){var old=_loading;_loading=true;ClipSectionChoice.SelectedIndex=(int)(_clip?.Section??ClipSection.Auto);_loading=old;}
+        UpdateHeaderActionButtons();
     }
     private void ClipSectionChanged(object sender,SelectionChangedEventArgs e)
     {if(!_loading&&!_busy&&_clip is not null&&ClipSectionChoice.SelectedIndex>=0)AssignTimelineSection((ClipSection)ClipSectionChoice.SelectedIndex);}

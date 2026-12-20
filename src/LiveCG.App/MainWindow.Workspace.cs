@@ -23,7 +23,7 @@ public partial class MainWindow
     public Window? DetachedEffectsWindow=>_effectsWindow;
     private void InitializeWorkspace()
     {
-        Preview.ColorPicked+=color=>{if(_pickingEffectColor){_pickingEffectColor=false;SetEffectColor(color);}else SetBackgroundColor(color);};AddFileMenu();LoadFavoriteSettings();RefreshAssets();
+        Preview.ColorPicked+=color=>{if(_pickingEffectColor){_pickingEffectColor=false;SetEffectColor(color);}else SetBackgroundColor(color);};AddFileMenu();LoadFavoriteSettings();LoadVisibilitySettings();RefreshAssets();
         Loaded+=(_,_)=>
         {
             if(Environment.GetEnvironmentVariable("LIVECG_DISABLE_WORKSPACE_RESTORE")=="1"){_workspaceReady=true;return;}
@@ -182,19 +182,23 @@ public partial class MainWindow
     {
         _assets=AssetStore.List(out var errors);
         _bundledEffects=AssetStore.ListBundled(out var bundledErrors);
+        _customNewEffects=AssetStore.ListCustomNew(out var customErrors);
         FilterAssetSearch(this,new TextChangedEventArgs(TextBox.TextChangedEvent,UndoAction.None));
-        var selectedPresetId = (BundledPresets.SelectedItem as EffectAsset)?.Id;
-        BundledPresets.ItemsSource=_bundledEffects;
-        BundledPresets.SelectedItem = _bundledEffects.FirstOrDefault(asset => asset.Id == selectedPresetId);
-        BundledPresetTitle.Visibility=_bundledEffects.Count>0?Visibility.Visible:Visibility.Collapsed;
+        ApplyEffectCatalogFilters();
         RefreshFavorites();
         errors.AddRange(bundledErrors);
+        errors.AddRange(customErrors);
         if(errors.Count>0)Notify("일부 효과 파일을 건너뛰었습니다 · "+errors[0]);
         else if(announce)Notify("효과 목록을 다시 불러왔습니다.");
     }
     private void OpenAssetFolder(object sender,RoutedEventArgs e){try{Directory.CreateDirectory(AssetStore.DirectoryPath);Process.Start(new ProcessStartInfo{FileName=AssetStore.DirectoryPath,UseShellExecute=true});}catch(Exception ex){Error(ex);}}
     private void ReloadAssets(object sender,RoutedEventArgs e)=>RefreshAssets(true);
-    private void BundledPresetSelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshEffectThumbnails();
+    private void BundledPresetSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (BundledPresets?.SelectedItem is EffectAsset && CustomNewEffectsList is not null)
+            CustomNewEffectsList.SelectedItem = null;
+        RefreshEffectThumbnails();
+    }
     private void ApplyAssetClicked(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 1 && sender is FrameworkElement { DataContext: EffectAsset asset } row)

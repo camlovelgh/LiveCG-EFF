@@ -78,7 +78,7 @@ public partial class MainWindow
     private void CopyClip(object sender,RoutedEventArgs e)
     {
         if(_busy)return;
-        if(_selectedMask is not null){_maskClipboard=_selectedMask.Copy();_clipboard=null;Notify("마스크 복사 완료");return;}
+        if(_selectedMask is not null){_maskClipboard=_selectedMask.Copy();_clipboard=null;UpdateHeaderActionButtons();Notify("마스크 복사 완료");return;}
         _maskClipboard=null;
         if(_clip is null)
         {
@@ -90,6 +90,7 @@ public partial class MainWindow
         var rows=LayerGraph.Rows(_current!.Regions).Where(r=>r.Mask is null).Select(r=>r.Region).ToList();var firstRow=selected.Min(x=>rows.IndexOf(x.Region));var firstTime=selected.Min(x=>x.Clip.Start);
         _clipboard=selected.Select(x=>new CopiedClip(x.Clip.Copy(),rows.IndexOf(x.Region)-firstRow,x.Clip.Start-firstTime)).ToList();
         if(JobEffectBundle.FromJob(_current) is { } bundle){_jobEffectsClipboard=bundle;UpdateJobEffectButtons();}
+        UpdateHeaderActionButtons();
         Notify($"{selected.Count}개 효과 복사 · 타임라인 커서 또는 01 자료 목록에 붙여넣을 수 있습니다.");
     }
     private void PasteClip(object sender,RoutedEventArgs e)
@@ -169,6 +170,7 @@ public partial class MainWindow
         _regionClipboard=new(_current.BroadcastId,_current.SourcePath,primary,selected.Count>1,source.Select(r=>r.Copy(false)).ToList());
         _clipboard=null;_maskClipboard=null;UpdateLayerActions();
         if(JobEffectBundle.FromJob(_current) is { } bundle){_jobEffectsClipboard=bundle;UpdateJobEffectButtons();}
+        UpdateHeaderActionButtons();
         Notify($"레이어 {source.Count}개 복사 · 현재 자료나 다른 자료에 붙여넣을 수 있습니다.");
         return true;
     }
