@@ -238,8 +238,8 @@ internal static class JobEffectCopyUiChecks
                 ]
             }
         };
-        var bfDst1 = new ImageJob { SourcePath = p2, Width = 960, Height = 540 };
-        var bfDst2 = new ImageJob { SourcePath = p3, Width = 960, Height = 540 };
+        var bfDst1 = new ImageJob { SourcePath = p2, Width = 1080, Height = 1080 };
+        var bfDst2 = new ImageJob { SourcePath = p3, Width = 1280, Height = 720 };
         typeof(MainWindow).GetField("_jobEffectsClipboard", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, null);
         Call("UpdateJobEffectButtons");
         window.ApplyDocument(new ProjectDocument { Jobs = [bfSrc, bfDst1, bfDst2], Video = new VideoOptions { Fps = 30 } });

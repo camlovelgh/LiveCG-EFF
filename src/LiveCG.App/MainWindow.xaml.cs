@@ -213,6 +213,19 @@ public partial class MainWindow : Window
         QuickClipTitle.Text=_clip is null?"빠른 조정 · 클립을 선택하세요":$"빠른 조정 · {ProductInfo.EffectName(options.Kind)} ({F(_clip.Duration)}초)";
         QuickClipBar.IsEnabled=_clip is not null&&!_busy;
         QuickStrengthBox.SelectedIndex=ProductInfo.StrengthIndex(options.Strength);QuickSpeedBox.Text=F(options.Speed);QuickLoopCheck.IsChecked=_clip?.Loop??_defaultLoop;
+        var strengthIndex = ProductInfo.StrengthIndex(options.Strength);
+        var durationValue = _clip?.Duration ?? _defaultClipDuration;
+        if (QuickStrengthSlider is not null) QuickStrengthSlider.Value = strengthIndex;
+        if (ClipStrengthSlider is not null) ClipStrengthSlider.Value = strengthIndex;
+        var clampedSpeed = Math.Clamp(options.Speed, 0.25, 4);
+        if (QuickSpeedSlider is not null) QuickSpeedSlider.Value = clampedSpeed;
+        if (ClipSpeedSlider is not null) ClipSpeedSlider.Value = clampedSpeed;
+        var clampedDuration = Math.Clamp(durationValue, 0.2, 10);
+        if (QuickDurationSlider is not null) QuickDurationSlider.Value = clampedDuration;
+        if (ClipDurationSlider is not null) ClipDurationSlider.Value = clampedDuration;
+        var durationLabel = F(durationValue) + "초";
+        if (QuickDurationValueText is not null) QuickDurationValueText.Text = durationLabel;
+        if (ClipDurationValueText is not null) ClipDurationValueText.Text = durationLabel;
         TravelRouteButton.Visibility=options.Kind==EffectKind.TravelRoute?Visibility.Visible:Visibility.Collapsed;
         DigitCellButton.Visibility=options.Kind is EffectKind.DigitRoll or EffectKind.Bounce?Visibility.Visible:Visibility.Collapsed;
         ShowEffectColor();
@@ -300,6 +313,59 @@ public partial class MainWindow : Window
     private void QuickSpeedChanged(object sender,SelectionChangedEventArgs e)=>QueueEdit(()=>QuickSpeedEdited(sender,e));
     private void QuickLoopChanged(object sender,RoutedEventArgs e)
     {if(!_loading&&ClipLoopCheck.IsChecked!=QuickLoopCheck.IsChecked)ApplyQuickClip(()=>ClipLoopCheck.IsChecked=QuickLoopCheck.IsChecked);}
+    private void StrengthSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading || _busy) return;
+        var index = Math.Clamp((int)Math.Round(e.NewValue), 0, ProductInfo.Strengths.Length - 1);
+        if (index == StrengthBox.SelectedIndex) return;
+        ApplyCorePropertyEdit(() => StrengthBox.SelectedIndex = index);
+    }
+    private void SpeedSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading || _busy) return;
+        var text = F(Math.Round(Math.Clamp(e.NewValue, 0.25, 4), 2));
+        if (text == EffectSpeedBox.Text) return;
+        ApplyCorePropertyEdit(() => EffectSpeedBox.Text = text);
+    }
+    private void DurationSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading || _busy) return;
+        var text = F(Math.Round(Math.Clamp(e.NewValue, 0.2, 10), 2));
+        if (text == ClipDurationBox.Text) return;
+        ApplyCorePropertyEdit(() => ClipDurationBox.Text = text);
+    }
+    private void ResetStrengthSlider(object sender, MouseButtonEventArgs e)
+    {
+        if (_busy) return;
+        e.Handled = true;
+        var defaultIndex = ProductInfo.StrengthIndex(StrengthLevel.Medium);
+        ApplyCorePropertyEdit(() => StrengthBox.SelectedIndex = defaultIndex);
+        Notify("강도 기본값(중) 복원");
+    }
+    private void ResetSpeedSlider(object sender, MouseButtonEventArgs e)
+    {
+        if (_busy) return;
+        e.Handled = true;
+        ApplyCorePropertyEdit(() => EffectSpeedBox.Text = "1");
+        Notify("속도 기본값(1x) 복원");
+    }
+    private void ResetDurationSlider(object sender, MouseButtonEventArgs e)
+    {
+        if (_busy) return;
+        e.Handled = true;
+        ApplyCorePropertyEdit(() => ClipDurationBox.Text = "1");
+        Notify("시간 기본값(1초) 복원");
+    }
+    private void ApplyCorePropertyEdit(Action updateFields)
+    {
+        if (_busy) return;
+        if (_clip is not null) { ApplyQuickClip(updateFields); return; }
+        _loading = true;
+        try { updateFields(); }
+        finally { _loading = false; }
+        CommitClip(true);
+        LoadClipFields();
+    }
     private void ApplyQuickClip(Action updateFields)
     {
         if(_busy||_clip is null)return;

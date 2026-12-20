@@ -25,7 +25,7 @@ internal static class Program
         Environment.SetEnvironmentVariable("LIVECG_DISABLE_WORKSPACE_RESTORE","1");
         var app=new App();app.InitializeComponent();var checks=0;var failures=new List<string>();
         if(args.Contains("--window-repro"))return WindowStateChecks.Reproduce(root,args.Contains("--minimal"));
-        void Check(bool value,string label){checks++;Console.WriteLine((value?"PASS ":"FAIL ")+label);if(!value)failures.Add(label);}
+        void Check(bool value,string label){checks++;Console.WriteLine((value?"PASS ":"FAIL ")+label);Console.Out.Flush();if(!value)failures.Add(label);}
         object? Call(MainWindow window,string method,params object?[] values)
         {
             var info=typeof(MainWindow).GetMethod(method,BindingFlags.NonPublic|BindingFlags.Instance)!;
@@ -50,6 +50,15 @@ internal static class Program
             BlurFocusPreviewChecks.Run(folder, Check);
             Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");
             return failures.Count==0?0:1;
+        }
+        if(args.Contains("--effect-panel"))
+        {
+            var epWindow=new MainWindow{WindowStartupLocation=WindowStartupLocation.Manual,Left=-16000,Top=-16000,ShowInTaskbar=false,ShowActivated=false};
+            epWindow.Show();Layout(epWindow);
+            try{EffectPanelUiChecks.Run(epWindow,folder,Check);}
+            finally{typeof(MainWindow).GetField("_dirty",BindingFlags.NonPublic|BindingFlags.Instance)!.SetValue(epWindow,false);epWindow.Close();}
+            Console.WriteLine($"RESULT {checks-failures.Count}/{checks} passed");
+            app.Shutdown();return failures.Count==0?0:1;
         }
         if(args.Contains("--linked-ui"))
         {
@@ -330,6 +339,7 @@ internal static class Program
             V123UiChecks.Run(window,folder,Check);
             JobEffectCopyUiChecks.Run(window,folder,Check);
             CopiedRegionHorizontalDragChecks.Run(window,folder,Check);
+            EffectPanelUiChecks.Run(window,folder,Check);
             var demo=TestFixtures.Demo(path);window.ApplyDocument(new(){Jobs=[demo],Video=new(){Output=OutputKind.Webm,Fps=30,EndHold=.9}});Layout(window);
             Control<CheckBox>(window,"SnapCheck").IsChecked=true;Control<CheckBox>(window,"RippleCheck").IsChecked=true;
             Control<ListBox>(window,"RegionList").SelectedItem=demo.Regions[3];Call(window,"Seek",3.55,true);Pump();

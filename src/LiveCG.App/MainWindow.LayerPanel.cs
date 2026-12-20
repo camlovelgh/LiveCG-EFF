@@ -159,8 +159,10 @@ public partial class MainWindow
             if(PropertiesLayout is not null&&PropertiesLayout.ActualHeight>0)
             {
                 var head=PropertiesLayout.RowDefinitions[0].ActualHeight;
-                var maxHeight=Math.Max(110,Math.Min(480,PropertiesLayout.ActualHeight-head-206));
-                LayerPanelRow.Height=new GridLength(Math.Min(_layerPanelHeight,maxHeight));
+                var footer=PropertiesLayout.RowDefinitions[4].ActualHeight;
+                var maxHeight=Math.Max(110,Math.Min(480,PropertiesLayout.ActualHeight-head-footer-166));
+                var nextHeight=Math.Min(_layerPanelHeight,maxHeight);
+                if(Math.Abs(LayerPanelRow.Height.Value-nextHeight)>0.5)LayerPanelRow.Height=new GridLength(nextHeight);
             }
             if(EditorGrid is not null&&EditorGrid.ActualWidth>0)
             {

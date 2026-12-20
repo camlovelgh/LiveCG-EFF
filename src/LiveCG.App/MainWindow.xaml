@@ -291,14 +291,31 @@
    <TabItem x:Name="ClipPropertiesTab" Header="클립 속성" Width="Auto" Grid.Column="4" Grid.ColumnSpan="2">
     <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel TextElement.Foreground="#DFE7EE">
      <TextBlock x:Name="EffectLabel" Foreground="#7BEAC3" FontWeight="Bold" TextWrapping="Wrap" Margin="4,8"/>
-     <Expander x:Name="ClipBasicSection" Header="기본 · 강도 / 속도" IsExpanded="True" Foreground="#BFE5D7" Margin="3,6">
-      <StackPanel><CheckBox x:Name="ClipEnabledCheck" Content="선택 효과 사용" IsChecked="True" Checked="ClipOptionsChanged" Unchecked="ClipOptionsChanged"/>
-       <UniformGrid Columns="2"><StackPanel><TextBlock Text="강도"/><ComboBox x:Name="StrengthBox" SelectionChanged="ClipComboChanged"/></StackPanel><StackPanel><TextBlock Text="속도"/><ComboBox x:Name="EffectSpeedBox" IsEditable="True" LostFocus="ClipOptionsChanged" SelectionChanged="ClipComboChanged"/></StackPanel></UniformGrid>
-       <TextBlock Text="미세 강도 (%)" Margin="3,4,3,0"/><TextBox x:Name="StrengthScaleBox" Text="100" ToolTip="20~250% · 100%는 현재 강도 단계의 기본값" LostFocus="ClipOptionsChanged"/>
+     <Expander x:Name="ClipBasicSection" Header="기본 · 강도 / 속도 / 시간" IsExpanded="True" Foreground="#BFE5D7" Margin="3,6">
+      <StackPanel>
+       <CheckBox x:Name="ClipEnabledCheck" Content="선택 효과 사용" IsChecked="True" Checked="ClipOptionsChanged" Unchecked="ClipOptionsChanged"/>
+       <Grid Margin="2,4,2,2">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+        <TextBlock Text="강도" VerticalAlignment="Center" Foreground="#BFE5D7"/>
+        <Slider x:Name="ClipStrengthSlider" Grid.Column="1" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True" Value="2" VerticalAlignment="Center" Margin="4,0" ValueChanged="StrengthSliderChanged" MouseDoubleClick="ResetStrengthSlider" ToolTip="효과 강도 조절 · 더블클릭 시 기본값(중) 복원"/>
+        <ComboBox x:Name="StrengthBox" Grid.Column="2" SelectionChanged="ClipComboChanged"/>
+       </Grid>
+       <Grid Margin="2,3,2,2">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+        <TextBlock Text="속도" VerticalAlignment="Center" Foreground="#BFE5D7"/>
+        <Slider x:Name="ClipSpeedSlider" Grid.Column="1" Minimum="0.25" Maximum="4" SmallChange="0.05" LargeChange="0.25" Value="1" VerticalAlignment="Center" Margin="4,0" ValueChanged="SpeedSliderChanged" MouseDoubleClick="ResetSpeedSlider" ToolTip="효과 속도 조절 · 더블클릭 시 기본값(1) 복원"/>
+        <ComboBox x:Name="EffectSpeedBox" Grid.Column="2" IsEditable="True" LostFocus="ClipOptionsChanged" SelectionChanged="ClipComboChanged"/>
+       </Grid>
+       <Grid Margin="2,3,2,4">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
+        <TextBlock Text="시간" VerticalAlignment="Center" Foreground="#BFE5D7"/>
+        <Slider x:Name="ClipDurationSlider" Grid.Column="1" Minimum="0.2" Maximum="10" SmallChange="0.1" LargeChange="0.5" Value="1" VerticalAlignment="Center" Margin="4,0" ValueChanged="DurationSliderChanged" MouseDoubleClick="ResetDurationSlider" ToolTip="클립 길이(초) 조절 · 더블클릭 시 기본값(1초) 복원"/>
+        <TextBlock x:Name="ClipDurationValueText" Grid.Column="2" Text="1초" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#9AB7C7" FontSize="11"/>
+       </Grid>
        <WrapPanel><Button x:Name="TravelRouteButton" Content="여행 경로 편집" Click="OpenTravelRoute"/><Button x:Name="DigitCellButton" Content="숫자 칸 편집" Click="EditDigitCells"/><Button Content="효과 복제" Click="DuplicateClip"/><Button Content="효과 삭제" Click="DeleteClip"/></WrapPanel>
       </StackPanel>
      </Expander>
-     <Expander x:Name="ClipTimingSection" Header="시간 · 반복 / 구간" Foreground="#B6CFE7" Margin="3,6">
+     <Expander x:Name="ClipTimingSection" Header="시간 · 반복 / 구간" IsExpanded="False" Foreground="#B6CFE7" Margin="3,6">
       <StackPanel><UniformGrid Columns="2"><StackPanel><TextBlock Text="시작 (초)"/><TextBox x:Name="ClipStartBox" LostFocus="ClipOptionsChanged"/></StackPanel><StackPanel><TextBlock Text="길이 (초)"/><ComboBox x:Name="ClipDurationBox" IsEditable="True" LostFocus="ClipOptionsChanged" SelectionChanged="ClipComboChanged"/></StackPanel></UniformGrid>
        <CheckBox x:Name="ClipLoopCheck" Content="효과 클립 안 반복" Checked="ClipOptionsChanged" Unchecked="ClipOptionsChanged"/>
        <StackPanel><TextBlock Text="반복 주기 (초)"/><ComboBox x:Name="LoopPeriodBox" IsEditable="True" SelectionChanged="ClipComboChanged" LostFocus="ClipOptionsChanged"/></StackPanel>
@@ -306,7 +323,12 @@
        <TextBlock Text="방송 구간 배정" Margin="3,7,3,2"/><ComboBox x:Name="ClipSectionChoice" SelectionChanged="ClipSectionChanged"/>
       </StackPanel>
      </Expander>
-     <Expander x:Name="ClipAppearanceSection" Header="색상 · 모양" Foreground="#E7D8A2" Margin="3,6">
+     <Expander x:Name="ClipAdvancedSection" Header="세부 고급 옵션 · 미세 강도" IsExpanded="False" Foreground="#C8D6E5" Margin="3,6">
+      <StackPanel>
+       <TextBlock Text="미세 강도 (%)" Margin="3,4,3,0"/><TextBox x:Name="StrengthScaleBox" Text="100" ToolTip="20~250% · 100%는 현재 강도 단계의 기본값" LostFocus="ClipOptionsChanged"/>
+      </StackPanel>
+     </Expander>
+     <Expander x:Name="ClipAppearanceSection" Header="색상 · 모양" IsExpanded="False" Foreground="#E7D8A2" Margin="3,6">
       <StackPanel><WrapPanel><Border x:Name="EffectColorSwatch" Width="24" Height="24" Background="White" BorderBrush="#93B6CA" BorderThickness="1" Margin="4"/><Button Content="효과 색상" Click="ChooseEffectColor"/><Button Content="기본 색상 복원" Click="ResetEffectColor"/></WrapPanel><TextBlock Text="선택한 효과의 장식 색상을 조절합니다." TextWrapping="Wrap" Foreground="#A7BBC9" Margin="4"/></StackPanel>
      </Expander>
     </StackPanel></ScrollViewer>
@@ -383,12 +405,29 @@
   </TabControl>
   <Border x:Name="QuickClipBar" Grid.Row="4" Background="#12212E" BorderBrush="#355568" BorderThickness="1" CornerRadius="5" Padding="6,4" Margin="0,5,0,0">
    <StackPanel>
-    <DockPanel Margin="0,0,0,3"><Button DockPanel.Dock="Right" Content="세부 속성 ▸" Click="OpenClipPropertiesTab" Padding="6,2" FontSize="10" Margin="4,0,0,0"/><TextBlock x:Name="QuickClipTitle" Text="빠른 조정 · 효과를 선택하세요" Foreground="#7FE9C5" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></DockPanel>
-    <WrapPanel VerticalAlignment="Center">
-     <TextBlock Text="강도" Foreground="#9AB7C7" FontSize="10" Margin="2,0,3,0"/><ComboBox x:Name="QuickStrengthBox" Width="68" Height="24" Padding="4,1" FontSize="11" SelectionChanged="QuickStrengthChanged"/>
-     <TextBlock Text="속도" Foreground="#9AB7C7" FontSize="10" Margin="5,0,3,0"/><ComboBox x:Name="QuickSpeedBox" Width="58" Height="24" Padding="4,1" FontSize="11" IsEditable="True" LostFocus="QuickSpeedEdited" SelectionChanged="QuickSpeedChanged"/>
-     <CheckBox x:Name="QuickLoopCheck" Content="반복" FontSize="11" Margin="6,0,0,0" Checked="QuickLoopChanged" Unchecked="QuickLoopChanged"/>
-    </WrapPanel>
+    <DockPanel Margin="0,0,0,3">
+     <Button DockPanel.Dock="Right" Content="세부 속성 ▸" Click="OpenClipPropertiesTab" Padding="6,2" FontSize="10" Margin="4,0,0,0"/>
+     <CheckBox x:Name="QuickLoopCheck" DockPanel.Dock="Right" Content="반복" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center" Checked="QuickLoopChanged" Unchecked="QuickLoopChanged"/>
+     <TextBlock x:Name="QuickClipTitle" Text="빠른 조정 · 효과를 선택하세요" Foreground="#7FE9C5" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    </DockPanel>
+    <Grid Margin="0,1">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="68"/></Grid.ColumnDefinitions>
+     <TextBlock Text="강도" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center"/>
+     <Slider x:Name="QuickStrengthSlider" Grid.Column="1" Minimum="0" Maximum="4" TickFrequency="1" IsSnapToTickEnabled="True" Value="2" VerticalAlignment="Center" Margin="4,0" ValueChanged="StrengthSliderChanged" MouseDoubleClick="ResetStrengthSlider" ToolTip="강도 슬라이더 · 더블클릭 시 기본값(중) 복원"/>
+     <ComboBox x:Name="QuickStrengthBox" Grid.Column="2" Width="64" Height="24" Padding="4,1" FontSize="11" SelectionChanged="QuickStrengthChanged"/>
+    </Grid>
+    <Grid Margin="0,1">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="68"/></Grid.ColumnDefinitions>
+     <TextBlock Text="속도" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center"/>
+     <Slider x:Name="QuickSpeedSlider" Grid.Column="1" Minimum="0.25" Maximum="4" SmallChange="0.05" LargeChange="0.25" Value="1" VerticalAlignment="Center" Margin="4,0" ValueChanged="SpeedSliderChanged" MouseDoubleClick="ResetSpeedSlider" ToolTip="속도 슬라이더 · 더블클릭 시 기본값(1) 복원"/>
+     <ComboBox x:Name="QuickSpeedBox" Grid.Column="2" Width="64" Height="24" Padding="4,1" FontSize="11" IsEditable="True" LostFocus="QuickSpeedEdited" SelectionChanged="QuickSpeedChanged"/>
+    </Grid>
+    <Grid Margin="0,1">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="68"/></Grid.ColumnDefinitions>
+     <TextBlock Text="시간" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center"/>
+     <Slider x:Name="QuickDurationSlider" Grid.Column="1" Minimum="0.2" Maximum="10" SmallChange="0.1" LargeChange="0.5" Value="1" VerticalAlignment="Center" Margin="4,0" ValueChanged="DurationSliderChanged" MouseDoubleClick="ResetDurationSlider" ToolTip="길이(초) 슬라이더 · 더블클릭 시 기본값(1초) 복원"/>
+     <TextBlock x:Name="QuickDurationValueText" Grid.Column="2" Text="1초" Foreground="#9AB7C7" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0"/>
+    </Grid>
    </StackPanel>
   </Border>
  </Grid>
