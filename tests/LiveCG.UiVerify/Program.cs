@@ -212,7 +212,11 @@ internal static class Program
             Check(window.FindName("EffectSearchBox") is null&&window.FindName("EffectCategoryBox") is null&&
                 window.FindName("NewEffectSearch") is null&&window.FindName("NewEffectCategory") is null,
                 "built-in and new effect tabs have no search or category controls");
-            Check(Control<ItemsControl>(window,"BundledPresets").Items.Count==23,"NEW tab includes 23 built-in editable presets");
+            var includeSingleCheck=Control<CheckBox>(window,"IncludeSinglePresetsCheck");
+            Check(Control<ItemsControl>(window,"BundledPresets").Items.Count==13,"Motion Presets tab hides 10 duplicate single presets by default");
+            includeSingleCheck.IsChecked=true;Pump();
+            Check(Control<ItemsControl>(window,"BundledPresets").Items.Count==23,"enabling IncludeSinglePresetsCheck reveals all 23 built-in editable presets");
+            includeSingleCheck.IsChecked=false;Pump();
             Check(typeof(MainWindow).GetMethod("Redetect",BindingFlags.NonPublic|BindingFlags.Instance) is null,"automatic detection UI handler removed");
             Check(Control<ComboBox>(window,"FpsBox").Text=="60","saved default fps restored");
             var path=TestFixtures.Create(folder);var secondPath=Path.Combine(folder,"두 번째 PNG.png");File.Copy(path,secondPath,true);
@@ -344,7 +348,7 @@ internal static class Program
             Control<CheckBox>(window,"SnapCheck").IsChecked=true;Control<CheckBox>(window,"RippleCheck").IsChecked=true;
             Control<ListBox>(window,"RegionList").SelectedItem=demo.Regions[3];Call(window,"Seek",3.55,true);Pump();
             Control<CheckBox>(window,"HideOverlaysCheck").IsChecked=true;Snapshot(window,"clean-preview.png");Control<CheckBox>(window,"HideOverlaysCheck").IsChecked=false;
-            Control<TabControl>(window,"EffectsTabs").SelectedItem=Control<TabItem>(window,"ClipPropertiesTab");Control<CheckBox>(window,"ClipLoopCheck").IsChecked=true;Snapshot(window,"clip-properties.png");Control<TabControl>(window,"EffectsTabs").SelectedIndex=0;
+            Call(window,"SetClipPropertiesDrawerOpen",true);Control<CheckBox>(window,"ClipLoopCheck").IsChecked=true;Snapshot(window,"clip-properties.png");Call(window,"SetClipPropertiesDrawerOpen",false);Control<TabControl>(window,"EffectsTabs").SelectedIndex=0;
             Snapshot(window,"timeline-editor.png");Snapshot(window,"timeline-minimum.png",1128,720);
             var editorRoot=(FrameworkElement)window.Content;var effectTabs=Control<TabControl>(window,"EffectsTabs");var timelineScroll=Control<ScrollViewer>(window,"TimelineScroll");
             Check(effectTabs.ActualHeight>100&&timelineScroll.TranslatePoint(new Point(timelineScroll.ActualWidth,0),editorRoot).X<=effectTabs.TranslatePoint(new Point(0,0),editorRoot).X,"minimum layout keeps effect library visible beside timeline");

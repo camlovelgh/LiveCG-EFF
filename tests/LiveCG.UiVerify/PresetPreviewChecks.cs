@@ -16,8 +16,12 @@ internal static class PresetPreviewChecks
     {
         var tabs=(TabControl)window.FindName("EffectsTabs");
         var list=(ListBox)window.FindName("BundledPresets");
-        tabs.SelectedItem=tabs.Items.OfType<TabItem>().Single(tab=>Equals(tab.Header,"NEW 효과"));
+        var includeSingle=(CheckBox)window.FindName("IncludeSinglePresetsCheck");
+        tabs.SelectedItem=tabs.Items.OfType<TabItem>().Single(tab=>Equals(tab.Header,"모션 프리셋"));
+        includeSingle.IsChecked=true;
         Pump();
+        try
+        {
 
         var names=new[]{"3D 카드 뒤집기","고무줄처럼 늘어나기","글자별 회전 상승"};
         var rows=new List<FrameworkElement>();
@@ -57,6 +61,8 @@ internal static class PresetPreviewChecks
         RaiseHover(rows[^1],Mouse.MouseEnterEvent);
         tabs.SelectedIndex=0;Pump();
         check(!TimerRunning(),"switching the effect tab stops the previous preset playback");
+        }
+        finally{includeSingle.IsChecked=false;Pump();}
 
         void Pump(){window.UpdateLayout();Dispatcher.CurrentDispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);}
     }

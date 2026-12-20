@@ -128,29 +128,26 @@ internal static class EffectPanelUiChecks
         check(bundledList.Items.OfType<EffectAsset>().Any(a => a.Id == firstBundled.Id),
             "restoring hidden NEW effects brings back hidden bundled preset");
 
-        // Custom NEW effect save under LIVECG_DATA_DIR\custom-effects, search, and delete
-        var expectedCustomDir = Path.Combine(DocumentStore.DataDirectory, "custom-effects");
-        check(string.Equals(AssetStore.CustomDirectoryPath, expectedCustomDir, StringComparison.OrdinalIgnoreCase),
-            "custom NEW effect directory follows LIVECG_DATA_DIR isolation rule");
-        Call("SaveCustomNewEffect", C<Button>("SaveCustomNewEffectButton"), new RoutedEventArgs());
+        // Unified 1-click save into My Effects (LIVECG_DATA_DIR\assets) and delete to trash
+        var expectedAssetsDir = Path.Combine(DocumentStore.DataDirectory, "assets");
+        check(string.Equals(AssetStore.DirectoryPath, expectedAssetsDir, StringComparison.OrdinalIgnoreCase),
+            "unified My Effects directory follows LIVECG_DATA_DIR isolation rule");
+        var assetList = C<ListBox>("AssetList");
+        var assetCountBefore = assetList.Items.Count;
+        Call("QuickSavePersonalEffect", C<Button>("QuickSavePersonalEffectButton"), new RoutedEventArgs());
         Pump();
-        var customList = C<ListBox>("CustomNewEffectsList");
-        var savedCustom = customList.Items.OfType<EffectAsset>().FirstOrDefault();
-        check(savedCustom is not null && File.Exists(AssetStore.CustomPathFor(savedCustom.Id)),
-            "saving custom NEW effect writes .lcgeffect.json into custom-effects directory and lists it in NEW tab");
+        var savedPersonal = assetList.SelectedItem as EffectAsset;
+        check(savedPersonal is not null
+            && assetList.Items.Count == assetCountBefore + 1
+            && File.Exists(AssetStore.PathFor(savedPersonal.Id))
+            && !string.IsNullOrEmpty(savedPersonal.ThumbnailPng),
+            "1-click save writes .lcgeffect.json with preview thumbnail into assets directory and lists it in My Effects");
 
-        var newSearch = C<TextBox>("NewEffectSearchBox");
-        newSearch.Text = savedCustom!.Name;
+        AssetStore.Remove(savedPersonal!.Id);
+        Call("RefreshAssets", false);
         Pump();
-        check(customList.Items.OfType<EffectAsset>().Any(a => a.Id == savedCustom.Id),
-            "NEW tab search finds saved custom NEW effect");
-        newSearch.Text = "";
-        Pump();
-
-        Call("DeleteCustomNewEffectCore", savedCustom.Id, savedCustom.Name);
-        Pump();
-        check(!File.Exists(AssetStore.CustomPathFor(savedCustom.Id)) && !customList.Items.OfType<EffectAsset>().Any(a => a.Id == savedCustom.Id),
-            "deleting custom NEW effect removes its .lcgeffect.json file and updates NEW tab list");
+        check(!File.Exists(AssetStore.PathFor(savedPersonal.Id)) && !assetList.Items.OfType<EffectAsset>().Any(a => a.Id == savedPersonal.Id),
+            "removing saved personal asset moves it out of assets and updates My Effects list");
 
         // Favorite filter toggle sanity
         basicFavToggle.IsChecked = true;
@@ -230,5 +227,84 @@ internal static class EffectPanelUiChecks
             "detach button hides while 03 window is detached and reappears when returned");
         check(wideDetachedCols && wideQuickCols && quickGrid.Columns == 1,
             "wide detached panel expands effect grid columns and switches QuickClipBar to single-row 3-column layout");
+
+        // 6. Four-tab single-row structure, preset dedup toggle, bottom ClipPropertiesDrawer, category chips, and My Effects toggle
+        var tabs = C<TabControl>("EffectsTabs");
+        var headers = tabs.Items.OfType<TabItem>().Select(t => t.Header?.ToString()).ToArray();
+        check(headers.SequenceEqual(["효과", "모션 프리셋", "내 효과", "그룹·마스크"]),
+            "EffectsTabs exposes the four workflow-focused tabs in fixed order");
+
+        var drawer = C<Border>("ClipPropertiesDrawer");
+        var detailsBtn = C<Button>("ClipDetailsToggleButton");
+        check(drawer.Visibility == Visibility.Collapsed, "bottom ClipPropertiesDrawer starts collapsed");
+        Call("OpenClipPropertiesTab", detailsBtn, new RoutedEventArgs());
+        Pump();
+        check(drawer.Visibility == Visibility.Visible && detailsBtn.Content?.ToString()?.Contains("▾") == true,
+            "clicking details button expands bottom ClipPropertiesDrawer");
+        Call("OpenClipPropertiesTab", detailsBtn, new RoutedEventArgs());
+        Pump();
+        check(drawer.Visibility == Visibility.Collapsed && detailsBtn.Content?.ToString()?.Contains("▸") == true,
+            "clicking details button again collapses bottom ClipPropertiesDrawer");
+
+        tabs.SelectedIndex = 0;
+        Pump();
+        var basicSection = C<StackPanel>("BasicEffectsSection");
+        var newSection = C<StackPanel>("NewEffectsSection");
+        var newGrid = C<UniformGrid>("NewEffectsGrid");
+        var allNew = newGrid.Children.OfType<EffectThumbnail>().ToList();
+
+        C<RadioButton>("CategoryChipEntrance").IsChecked = true;
+        Pump();
+        check(basicSection.Visibility == Visibility.Visible && newSection.Visibility == Visibility.Visible
+            && allBasic.Count(t => t.Visibility == Visibility.Visible) == 6
+            && allNew.Count(t => t.Visibility == Visibility.Visible) == 19,
+            "Entrance category chip filters both basic and NEW effect grids accurately");
+
+        C<RadioButton>("CategoryChipExit").IsChecked = true;
+        Pump();
+        check(basicSection.Visibility == Visibility.Collapsed && newSection.Visibility == Visibility.Visible
+            && allNew.Count(t => t.Visibility == Visibility.Visible) == 2,
+            "Exit category chip hides empty basic section and displays matching NEW exit effects");
+
+        C<RadioButton>("CategoryChipAll").IsChecked = true;
+        Pump();
+        check(basicSection.Visibility == Visibility.Visible && newSection.Visibility == Visibility.Visible
+            && allBasic.All(t => t.Visibility == Visibility.Visible)
+            && allNew.All(t => t.Visibility == Visibility.Visible),
+            "All category chip restores both basic and NEW effect sections");
+
+        // Motion presets tab [1]: 13 unique by default, 23 when IncludeSinglePresetsCheck is checked
+        tabs.SelectedIndex = 1;
+        Pump();
+        var includeSingle = C<CheckBox>("IncludeSinglePresetsCheck");
+        check(bundledList.Items.Count == 13 && includeSingle.IsChecked == false,
+            "Motion Presets tab displays 13 unique combo/keyframe presets by default");
+        includeSingle.IsChecked = true;
+        Pump();
+        check(bundledList.Items.Count == 23,
+            "checking IncludeSinglePresetsCheck displays all 23 bundled presets");
+        includeSingle.IsChecked = false;
+        Pump();
+
+        // My Effects tab [2]: switch between personal assets and favorites + AssetSearchBox isolation
+        tabs.SelectedIndex = 2;
+        Pump();
+        var personalPanel = C<DockPanel>("PersonalAssetsPanel");
+        var favoritesPanel = C<DockPanel>("FavoritesSubPanel");
+        check(personalPanel.Visibility == Visibility.Visible && favoritesPanel.Visibility == Visibility.Collapsed,
+            "My Effects tab starts on personal assets view");
+        C<RadioButton>("FavoritesModeButton").IsChecked = true;
+        Pump();
+        check(personalPanel.Visibility == Visibility.Collapsed && favoritesPanel.Visibility == Visibility.Visible,
+            "toggling Favorites mode in My Effects tab switches to favorites panel");
+        C<RadioButton>("PersonalAssetsModeButton").IsChecked = true;
+        Pump();
+        C<TextBox>("AssetSearchBox").Text = "존재하지않는검색어";
+        Pump();
+        check(allBasic.All(t => t.Visibility == Visibility.Visible),
+            "AssetSearchBox filtering stays isolated from EffectsGrid visibility");
+        C<TextBox>("AssetSearchBox").Text = "";
+        tabs.SelectedIndex = 0;
+        Pump();
     }
 }

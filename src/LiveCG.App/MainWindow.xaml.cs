@@ -78,7 +78,7 @@ public partial class MainWindow : Window
         RecordEdit(snapshot);
     }
     private void Error(Exception ex){Notify(ex.Message);MessageBox.Show(this,ex.Message,"SJ-LiveCG · 확인",MessageBoxButton.OK,MessageBoxImage.Warning);}
-    private void SetBusy(bool busy){_busy=busy;TimelinePanel.IsEnabled=!busy;FileList.IsEnabled=!busy;ExportButton.IsEnabled=!busy;RetryButton.IsEnabled=!busy;CancelButton.IsEnabled=busy;OutputKindBox.IsEnabled=!busy;OutputFolderBox.IsEnabled=!busy;ExportScopeBox.IsEnabled=!busy;FpsBox.IsEnabled=!busy;QualityBox.IsEnabled=!busy;EndHoldBox.IsEnabled=!busy;if(MouseProperties.TryGetValue("EndHoldBox",out var mouse))mouse.IsEnabled=!busy;SetWorkspaceBusy(busy);RefreshOutputSettings();UpdateHistoryButtons();UpdateJobEffectButtons();UpdateHeaderActionButtons();UpdateCustomNewButtons();}
+    private void SetBusy(bool busy){_busy=busy;TimelinePanel.IsEnabled=!busy;FileList.IsEnabled=!busy;ExportButton.IsEnabled=!busy;RetryButton.IsEnabled=!busy;CancelButton.IsEnabled=busy;OutputKindBox.IsEnabled=!busy;OutputFolderBox.IsEnabled=!busy;ExportScopeBox.IsEnabled=!busy;FpsBox.IsEnabled=!busy;QualityBox.IsEnabled=!busy;EndHoldBox.IsEnabled=!busy;if(MouseProperties.TryGetValue("EndHoldBox",out var mouse))mouse.IsEnabled=!busy;SetWorkspaceBusy(busy);RefreshOutputSettings();UpdateHistoryButtons();UpdateJobEffectButtons();UpdateHeaderActionButtons();}
     private void RefreshFiles()=>CountText.Text=$"{_jobs.Count}개 이미지 · 직접 지정 / 파일별 진행 바";
     private List<ImageJob> SelectedJobs()=>FileList.SelectedItems.Cast<ImageJob>().ToList();
     private void QueueEdit(Action action)
@@ -237,7 +237,7 @@ public partial class MainWindow : Window
     private void RefreshEffectThumbnails()
     {
         var kind = _clip?.Options.Kind ?? _defaultEffect.Kind;
-        var presetSelected = BundledPresets?.SelectedItem is EffectAsset || CustomNewEffectsList?.SelectedItem is EffectAsset;
+        var presetSelected = BundledPresets?.SelectedItem is EffectAsset;
         foreach (var thumbnail in _thumbnails)
         {
             var selected = thumbnail.Kind == kind && !(presetSelected && ProductInfo.IsNewEffect(thumbnail.Kind));
@@ -305,7 +305,14 @@ public partial class MainWindow : Window
     private void ClipOptionsChanged(object sender,RoutedEventArgs e)
     {if(_loading||_busy)return;if(CommitClip(true)){MarkEdited();if(!_gestureActive)LoadClipFields();RefreshTimeline();}}
     private void ClipComboChanged(object sender,SelectionChangedEventArgs e)=>QueueEdit(()=>ClipOptionsChanged(sender,e));
-    private void OpenClipPropertiesTab(object sender,RoutedEventArgs e)=>EffectsTabs.SelectedItem=ClipPropertiesTab;
+    private void OpenClipPropertiesTab(object sender,RoutedEventArgs e)=>SetClipPropertiesDrawerOpen(ClipPropertiesDrawer.Visibility!=Visibility.Visible);
+    private void SetClipPropertiesDrawerOpen(bool open)
+    {
+        if(ClipPropertiesDrawer is null)return;
+        ClipPropertiesDrawer.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+        if(ClipDetailsToggleButton is not null)ClipDetailsToggleButton.Content=open?"세부 속성 ▾":"세부 속성 ▸";
+        ApplyPanelSizes();
+    }
     private void QuickStrengthChanged(object sender,SelectionChangedEventArgs e)
     {if(!_loading&&QuickStrengthBox.SelectedIndex>=0&&QuickStrengthBox.SelectedIndex!=StrengthBox.SelectedIndex)ApplyQuickClip(()=>StrengthBox.SelectedIndex=QuickStrengthBox.SelectedIndex);}
     private void QuickSpeedEdited(object sender,RoutedEventArgs e)
@@ -400,11 +407,7 @@ public partial class MainWindow : Window
     }
     private void SelectEffectThumbnail(EffectKind kind)
     {
-        if (!_busy && ProductInfo.IsNewEffect(kind))
-        {
-            BundledPresets.SelectedItem = null;
-            if (CustomNewEffectsList is not null) CustomNewEffectsList.SelectedItem = null;
-        }
+        if (!_busy && ProductInfo.IsNewEffect(kind)) BundledPresets.SelectedItem = null;
         SelectEffect(kind);
     }
     private void AddRegion(object sender,RoutedEventArgs e)

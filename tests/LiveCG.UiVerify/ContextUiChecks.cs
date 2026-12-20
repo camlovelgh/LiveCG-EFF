@@ -43,11 +43,11 @@ internal static class ContextUiChecks
                 StudioUiChecks.Capture(dialog,Path.Combine(folder,"precision-v012.png"),1120,800);
             }finally{dialog.Close();}
         }
-        var job=F<ImageJob>("_current");var selected=job.Regions[1];Call("SelectRegion",selected,selected.Clips[0],false);tabs.SelectedIndex=1;Pump();
+        var job=F<ImageJob>("_current");var selected=job.Regions[1];Call("SelectRegion",selected,selected.Clips[0],false);Call("SetClipPropertiesDrawerOpen",true);Pump();
         check(C<Expander>("ClipAppearanceSection").Visibility==Visibility.Visible,"ripple reveals its relevant color controls");
         check(C<TextBlock>("ContextPathText").Text.Contains("배지")&&C<TextBlock>("ContextPathText").Text.Contains("원형"),"selected region and effect remain identified in the context header");
         Call("Notify","클립 기본 · 시간·반복 · 색상 분류");StudioUiChecks.Capture(window,Path.Combine(folder,"context-clips-v012.png"),1580,1040);
-        tabs.SelectedIndex=3;C<TabControl>("GroupMaskTabs").SelectedIndex=1;Pump();check(C<StackPanel>("MaskEditorPanel").Visibility==Visibility.Collapsed,"empty mask selection hides unrelated mask property fields");
+        Call("SetClipPropertiesDrawerOpen",false);tabs.SelectedIndex=3;C<TabControl>("GroupMaskTabs").SelectedIndex=1;Pump();check(C<StackPanel>("MaskEditorPanel").Visibility==Visibility.Collapsed,"empty mask selection hides unrelated mask property fields");
         var mask=new MaskTrack{Name="배지 마스크",Bounds=selected.Bounds,Duration=2};selected.Masks.Add(mask);Call("SelectMask",selected,mask);Pump();
         check(C<TabControl>("GroupMaskTabs").SelectedIndex==1&&C<StackPanel>("MaskEditorPanel").Visibility==Visibility.Visible,"timeline mask selection opens dedicated mask editor with grouped controls");
         check(C<TextBlock>("ContextPathText").Text.Contains("마스크"),"context header identifies selected mask instead of a stale clip");

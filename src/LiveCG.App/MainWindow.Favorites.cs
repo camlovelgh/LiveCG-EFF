@@ -8,7 +8,7 @@ namespace LiveCG.App;
 
 public partial class MainWindow
 {
-    private sealed record FavoriteEntry(string Name, EffectKind? Kind=null, EffectAsset? Asset=null, bool Bundled=false, bool CustomNew=false);
+    private sealed record FavoriteEntry(string Name, EffectKind? Kind=null, EffectAsset? Asset=null, bool Bundled=false);
     private sealed record FavoriteChoice(FavoriteEntry Entry, bool Added);
     private EffectFavorites _favorites=new([],[]);
     private static string FavoritesPath=>Path.Combine(DocumentStore.DataDirectory,"favorite-effects.json");
@@ -30,16 +30,14 @@ public partial class MainWindow
     {
         if(entry.Kind is { } kind)return _favorites.Effects.Contains(kind);
         if(entry.Asset is not { } asset)return false;
-        if(entry.Bundled)return _favorites.Presets.Contains(asset.Id);
-        if(entry.CustomNew)return _customNewEffects.Any(item=>item.Id==asset.Id&&item.Favorite);
-        return _assets.Any(item=>item.Id==asset.Id&&item.Favorite);
+        return entry.Bundled?_favorites.Presets.Contains(asset.Id):
+            _assets.Any(item=>item.Id==asset.Id&&item.Favorite);
     }
 
     private void RefreshFavorites()
     {
         var catalog=_thumbnails.Select(item=>new FavoriteEntry(ProductInfo.EffectName(item.Kind),Kind:item.Kind))
             .Concat(_bundledEffects.Select(asset=>new FavoriteEntry(asset.Name+" · 프리셋",Asset:asset,Bundled:true)))
-            .Concat(_customNewEffects.Select(asset=>new FavoriteEntry(asset.Name+" · NEW",Asset:asset,CustomNew:true)))
             .Concat(_assets.Select(asset=>new FavoriteEntry(asset.Name,Asset:asset)))
             .ToList();
         var saved=catalog.Where(IsFavorite).ToList();
@@ -48,7 +46,7 @@ public partial class MainWindow
         FavoriteList.ItemsSource=saved;
         if (previous is not null)
             FavoriteList.SelectedItem = saved.FirstOrDefault(entry => entry.Kind == previous.Kind &&
-                entry.Bundled == previous.Bundled && entry.CustomNew == previous.CustomNew && entry.Asset?.Id == previous.Asset?.Id);
+                entry.Bundled == previous.Bundled && entry.Asset?.Id == previous.Asset?.Id);
         FavoriteEmpty.Visibility=saved.Count==0?Visibility.Visible:Visibility.Collapsed;
     }
 
@@ -61,11 +59,7 @@ public partial class MainWindow
             {
                 var previous=personal.Favorite;
                 personal.Favorite=add;
-                try
-                {
-                    if(entry.CustomNew)AssetStore.SaveCustomNew(personal);
-                    else AssetStore.Save(personal);
-                }
+                try{AssetStore.Save(personal);}
                 catch{personal.Favorite=previous;throw;}
                 RefreshAssets();
             }
@@ -125,19 +119,12 @@ public partial class MainWindow
         if(sender is not FrameworkElement { DataContext:EffectAsset asset, ContextMenu:{ } menu } element)return;
         menu.Items.Clear();
         var bundled=Equals(element.Tag,"Bundled");
-        var customNew=Equals(element.Tag,"CustomNew");
-        AddFavoriteMenuItem(menu,new(asset.Name,Asset:asset,Bundled:bundled,CustomNew:customNew));
+        AddFavoriteMenuItem(menu,new(asset.Name,Asset:asset,Bundled:bundled));
         if(bundled)
         {
             var hide=new MenuItem{Header="목록에서 숨기기",IsEnabled=!_busy};
             hide.Click+=(_,_)=>HideBundledPreset(asset);
             menu.Items.Add(hide);
-        }
-        else if(customNew)
-        {
-            var remove=new MenuItem{Header="삭제",IsEnabled=!_busy};
-            remove.Click+=(_,_)=>ConfirmDeleteCustomNewEffect(asset);
-            menu.Items.Add(remove);
         }
     }
 

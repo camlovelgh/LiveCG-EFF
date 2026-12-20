@@ -131,13 +131,13 @@ internal static class BroadcastUiChecks
         var tabs=C<TabControl>("EffectsTabs");
         var cards=tabs.Items.Cast<TabItem>().ToArray();
         tabs.UpdateLayout();
-        check(cards.Select(card=>card.Header).SequenceEqual(new[]{"기본 효과","NEW 효과","클립 속성","내 효과","즐겨찾기","그룹·마스크"}),
+        check(cards.Select(card=>card.Header).SequenceEqual(new[]{"효과","모션 프리셋","내 효과","그룹·마스크"}),
             "effect tabs use the requested labels and navigation order");
         var positions=cards.Select(card=>card.TranslatePoint(new Point(),tabs)).ToArray();
-        check(positions[0].Y==positions[1].Y&&positions[1].Y==positions[2].Y&&positions[3].Y==positions[4].Y&&positions[4].Y==positions[5].Y
-            &&positions[0].Y<positions[3].Y&&positions[0].X<positions[1].X&&positions[1].X<positions[2].X
-            &&positions[3].X<positions[4].X&&positions[4].X<positions[5].X&&cards.All(card=>card.ActualHeight>=44&&card.ActualWidth>=70),
-            "effect tabs are arranged in a 3/3 layout with usable hit targets");
+        check(positions[0].Y==positions[1].Y&&positions[1].Y==positions[2].Y&&positions[2].Y==positions[3].Y
+            &&positions[0].X<positions[1].X&&positions[1].X<positions[2].X&&positions[2].X<positions[3].X
+            &&cards.All(card=>card.ActualHeight>=36&&card.ActualWidth>=60),
+            "effect tabs are arranged in a single-row 4-column layout with usable hit targets");
         var timeline=C<TimelineControl>("TimelineEditor");
         var clip=current.Regions[0].Clips[0];
         var frame=1d/30;
