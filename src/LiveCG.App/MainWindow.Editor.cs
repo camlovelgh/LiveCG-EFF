@@ -145,6 +145,7 @@ public partial class MainWindow
     {
         var menu=new ContextMenu();
         void Item(string text,RoutedEventHandler action){var item=new MenuItem{Header=text};item.Click+=action;menu.Items.Add(item);}
+        Item("빠른 조정 / 세부 속성 열기",(_,_)=>OpenQuickAndDetails());menu.Items.Add(new Separator());
         Item("선택 효과 시작점을 커서에 맞춤",AlignStarts);Item("효과 복사  Ctrl+C",CopyClip);Item("현재 커서에 붙여넣기  Ctrl+V",PasteClip);
         Item("선택 효과 삭제  Delete",DeleteClip);menu.Items.Add(new Separator());Item("되돌리기  Ctrl+Z",UndoEdit);Item("다시 실행  Ctrl+Shift+Z",RedoEdit);
         Item("✂ 커서에서 분할  Ctrl+K",SplitClips);

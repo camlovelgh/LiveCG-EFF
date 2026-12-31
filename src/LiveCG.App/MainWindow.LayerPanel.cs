@@ -20,15 +20,16 @@ public partial class MainWindow
     {while(item is not null){if(item is T result)return result;item=item is Visual?VisualTreeHelper.GetParent(item):LogicalTreeHelper.GetParent(item);}return null;}
     private static T? Child<T>(DependencyObject item,string name) where T:FrameworkElement
     {for(var i=0;i<VisualTreeHelper.GetChildrenCount(item);i++){var c=VisualTreeHelper.GetChild(item,i);if(c is T t&&t.Name==name)return t;if(Child<T>(c,name) is { } nested)return nested;}return null;}
-    private void InitializeLayerPanel()
+    private ContextMenu CreateLayerContextMenu()
     {
-        EditorGrid.SizeChanged+=(_,_)=>{ApplyPanelSizes();OutputSettingsScroll.MaxHeight=Math.Clamp(EditorGrid.ActualHeight*.52,280,430);};
         var menu=new ContextMenu();
         void Item(string text,Action<EffectRegion> action){var m=new MenuItem{Header=text};m.Click+=(_,_)=>{if(_layerMenuTarget is { } r&&!_busy)action(r);};menu.Items.Add(m);}
-        Item("이름 변경  F2",BeginLayerRename);Item("표시 / 숨김",ToggleLayer);Item("위치 잠금 / 해제",ToggleLayerLock);
-        Item("위로 이동",r=>MoveLayer(r,-1));Item("아래로 이동",r=>MoveLayer(r,1));menu.Items.Add(new Separator());
         MenuItem Command(string label,RoutedEventHandler action)
         {var entry=new MenuItem{Header=label};entry.Click+=action;menu.Items.Add(entry);return entry;}
+        var quickAdjust=Command("빠른 조정 / 세부 속성 열기",(_,_)=>OpenQuickAndDetails());
+        menu.Items.Add(new Separator());
+        Item("이름 변경  F2",BeginLayerRename);Item("표시 / 숨김",ToggleLayer);Item("위치 잠금 / 해제",ToggleLayerLock);
+        Item("위로 이동",r=>MoveLayer(r,-1));Item("아래로 이동",r=>MoveLayer(r,1));menu.Items.Add(new Separator());
         var copy=Command("선택 레이어 복사  Ctrl+C",CopyLayersClick);
         var paste=Command("레이어 붙여넣기  Ctrl+V",PasteLayersClick);
         var group=Command("그룹 묶기  Ctrl+G",GroupLayersClick);
@@ -36,15 +37,30 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         var duplicate=Command("선택 레이어 복제",DuplicateRegion);
         var delete=Command("선택 레이어 삭제",DeleteRegion);
+        var applyBatch=Command("선택 파일에 일괄 적용",ApplyRegions);
         menu.Opened+=(_,_)=>
         {
             var count=SelectedRegions().Count;
+            quickAdjust.IsEnabled=!_busy&&_clip is not null;
             copy.IsEnabled=duplicate.IsEnabled=delete.IsEnabled=!_busy&&count>0;
             paste.IsEnabled=!_busy&&_current is not null&&_regionClipboard is not null;
             group.IsEnabled=!_busy&&count>1;
             ungroup.IsEnabled=!_busy&&ActiveLayerGroup() is not null;
+            applyBatch.IsEnabled=!_busy&&_current is not null&&SelectedJobs().Any(j=>j!=_current);
         };
-        RegionList.ContextMenu=menu;
+        return menu;
+    }
+    private void OpenLayerMenuClick(object sender,RoutedEventArgs e)
+    {
+        if(_busy||RegionList?.ContextMenu is not { } menu)return;
+        _layerMenuTarget=_region;
+        menu.PlacementTarget=sender as UIElement??RegionList;
+        menu.IsOpen=true;
+    }
+    private void InitializeLayerPanel()
+    {
+        EditorGrid.SizeChanged+=(_,_)=>{ApplyPanelSizes();OutputSettingsScroll.MaxHeight=Math.Clamp(EditorGrid.ActualHeight*.52,280,430);};
+        RegionList.ContextMenu=CreateLayerContextMenu();
         RegionList.PreviewMouseRightButtonDown+=(_,e)=>
         {
             var item=Ancestor<ListBoxItem>(e.OriginalSource as DependencyObject);
@@ -52,6 +68,18 @@ public partial class MainWindow
             if(_layerMenuTarget is { } target&&!RegionList.SelectedItems.Contains(target))SelectRegion(target);
         };
         RegionList.DragLeave+=(_,_)=>ClearLayerDropGuide();
+        Preview.ContextMenu=CreateLayerContextMenu();
+        Preview.PreviewMouseRightButtonDown+=(_,e)=>
+        {
+            if(Preview.IsGestureActive)return;
+            var hit=Preview.RegionAtScreen(e.GetPosition(Preview));
+            _layerMenuTarget=hit??_region;
+            if(hit is not null&&!RegionList.SelectedItems.Contains(hit))SelectRegion(hit);
+        };
+        Preview.ContextMenuOpening+=(_,e)=>
+        {
+            if(Preview.IsGestureActive||_current is null)e.Handled=true;
+        };
     }
     public List<EffectRegion> SelectedRegions()
     {

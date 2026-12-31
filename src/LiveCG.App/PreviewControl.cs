@@ -246,6 +246,16 @@ public sealed partial class PreviewControl : SKElement, IDisposable
         }
         Cursor = Cursors.Arrow;
     }
+    public bool IsGestureActive => _dragRegion is not null || _draft is not null || AddMode || CreatingMask;
+    public EffectRegion? RegionAtScreen(Point position)
+    {
+        if (_job is null || _source is null) return null;
+        var screen = new SKPoint((float)position.X, (float)position.Y);
+        if (!Viewport.ImageRect.Contains(screen)) return null;
+        var imagePoint = Viewport.ToImage(screen);
+        return LayerGraph.Rows(_job.Regions).Where(r => r.Mask is null).Select(r => r.Region)
+            .FirstOrDefault(r => LayerGraph.Visible(r, _job.Regions) && RegionMask.Contains(r, imagePoint, _source.Width, _source.Height));
+    }
     private SKPoint PointAt(MouseEventArgs e) { var p = e.GetPosition(this); return new((float)p.X, (float)p.Y); }
     public void SetJob(ImageJob? job)
     {

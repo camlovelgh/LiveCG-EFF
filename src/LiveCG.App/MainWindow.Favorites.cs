@@ -88,14 +88,38 @@ public partial class MainWindow
     {
         var menu=new ContextMenu();
         var item=AddFavoriteMenuItem(menu,entry);
-        MenuItem? hideItem=null;
+        MenuItem? appendItem=null,cursorItem=null,adjustItem=null,deleteItem=null,hideItem=null;
         if(entry.Kind is { } kind)
         {
+            menu.Items.Add(new Separator());
+            appendItem=new MenuItem{Header="→ 뒤에 추가"};
+            appendItem.Click+=(_,_)=>AddSpecificEffect(kind,atCursor:false);
+            menu.Items.Add(appendItem);
+            cursorItem=new MenuItem{Header="◆ 커서에 추가"};
+            cursorItem.Click+=(_,_)=>AddSpecificEffect(kind,atCursor:true);
+            menu.Items.Add(cursorItem);
+            adjustItem=new MenuItem{Header="빠른 조정 / 세부 속성 열기"};
+            adjustItem.Click+=(_,_)=>OpenQuickAndDetails();
+            menu.Items.Add(adjustItem);
+            deleteItem=new MenuItem{Header="선택 효과 삭제"};
+            deleteItem.Click+=DeleteClip;
+            menu.Items.Add(deleteItem);
+            menu.Items.Add(new Separator());
             hideItem=new MenuItem{Header="목록에서 숨기기"};
             hideItem.Click+=(_,_)=>HideEffectKind(kind);
             menu.Items.Add(hideItem);
         }
-        menu.Opened+=(_,_)=>{UpdateFavoriteMenuItem(item,entry);if(hideItem is not null)hideItem.IsEnabled=!_busy;};
+        menu.Opened+=(_,_)=>
+        {
+            UpdateFavoriteMenuItem(item,entry);
+            var hasRegion=!_busy&&_region is not null;
+            var hasClip=!_busy&&_clip is not null;
+            if(appendItem is not null)appendItem.IsEnabled=hasRegion;
+            if(cursorItem is not null)cursorItem.IsEnabled=hasRegion;
+            if(adjustItem is not null)adjustItem.IsEnabled=hasClip;
+            if(deleteItem is not null)deleteItem.IsEnabled=hasClip;
+            if(hideItem is not null)hideItem.IsEnabled=!_busy;
+        };
         return menu;
     }
 

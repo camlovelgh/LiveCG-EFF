@@ -306,5 +306,41 @@ internal static class EffectPanelUiChecks
         C<TextBox>("AssetSearchBox").Text = "";
         tabs.SelectedIndex = 0;
         Pump();
+
+        // 7. Simplified 03 panel: 02 canvas right-click layer menu, collapsed LayerActionBar, on-demand QuickSlidersPanel, and card right-click actions
+        var preview = C<PreviewControl>("Preview");
+        var previewMenuHeaders = preview.ContextMenu?.Items.OfType<MenuItem>().Select(m => m.Header?.ToString() ?? "").ToList() ?? [];
+        check(previewMenuHeaders.Any(h => h.Contains("빠른 조정 / 세부 속성"))
+            && previewMenuHeaders.Any(h => h.Contains("선택 레이어 복사"))
+            && previewMenuHeaders.Any(h => h.Contains("일괄 적용")),
+            "02 Preview canvas exposes right-click layer and quick-adjust context menu");
+        check(C<WrapPanel>("LayerActionBar").Visibility == Visibility.Collapsed && C<Button>("LayerMenuButton").Visibility == Visibility.Visible,
+            "03 layer panel collapses dense action bar and exposes compact overflow menu button");
+
+        var quickBar = C<Border>("QuickClipBar");
+        var quickPanel = C<Border>("QuickSlidersPanel");
+        var quickToggle = C<Button>("QuickAdjustToggleButton");
+        check(quickBar.Visibility == Visibility.Collapsed && quickPanel.Visibility == Visibility.Collapsed && drawer.Visibility == Visibility.Collapsed,
+            "QuickClipBar starts completely hidden in 03 panel to maximize vertical space");
+        Call("OpenQuickAndDetails");
+        Pump();
+        check(window.DetachedClipPropertiesWindow is not null && quickBar.Visibility == Visibility.Visible
+            && quickPanel.Visibility == Visibility.Visible && drawer.Visibility == Visibility.Visible
+            && quickToggle.Content?.ToString()?.Contains("▾") == true,
+            "OpenQuickAndDetails opens an independent properties window with quick sliders and detailed options");
+        Call("CloseClipPropertiesWindow");
+        Pump();
+        check(window.DetachedClipPropertiesWindow is null && quickBar.Visibility == Visibility.Collapsed
+            && quickPanel.Visibility == Visibility.Collapsed && drawer.Visibility == Visibility.Collapsed,
+            "closing the independent properties window returns QuickClipBar collapsed into 03 panel");
+
+        var glowMenuHeaders = glowThumb.ContextMenu?.Items.OfType<MenuItem>().Select(m => m.Header?.ToString() ?? "").ToList() ?? [];
+        check(glowMenuHeaders.Count >= 6
+            && glowMenuHeaders[0].Contains("즐겨찾기")
+            && glowMenuHeaders.Any(h => h.Contains("뒤에 추가"))
+            && glowMenuHeaders.Any(h => h.Contains("커서에 추가"))
+            && glowMenuHeaders.Any(h => h.Contains("빠른 조정 / 세부 속성"))
+            && glowMenuHeaders.Any(h => h.Contains("선택 효과 삭제")),
+            "effect thumbnail right-click menu exposes append, cursor-insert, quick adjust, and delete actions while preserving favorite at index 0");
     }
 }

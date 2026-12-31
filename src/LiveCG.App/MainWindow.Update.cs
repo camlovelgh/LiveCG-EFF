@@ -15,15 +15,7 @@ public partial class MainWindow
     private const string ReleaseRepository = "sunjoo1968-design/LiveCG-EFF";
     private readonly CancellationTokenSource _updateCancellation = new();
 
-    private static bool IsAutoUpdateDisabled()
-    {
-#if DEBUG
-        return true;
-#else
-        return Environment.GetEnvironmentVariable("LIVECG_DISABLE_AUTO_UPDATE") == "1"
-            || Environment.GetEnvironmentVariable("LIVECG_DISABLE_WORKSPACE_RESTORE") == "1";
-#endif
-    }
+    private static bool IsAutoUpdateDisabled() => true;
 
     private async void CheckForUpdateOnStartup(object? sender, EventArgs e)
     {
@@ -43,7 +35,7 @@ public partial class MainWindow
     {
         if (IsAutoUpdateDisabled())
         {
-            Notify("로컬 테스트 모드에서는 자동 업데이트 확인이 비활성화되어 있습니다.");
+            Notify("이 커스텀 빌드에서는 자동 업데이트가 비활성화되어 있습니다.");
             return;
         }
         await CheckLatestAsync(true);

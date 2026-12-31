@@ -210,7 +210,7 @@ public partial class MainWindow : Window
         StrengthScaleBox.Text = F((options.StrengthScale ?? 1) * 100);
         ClipLoopCheck.IsChecked=_clip?.Loop??_defaultLoop;LoopPeriodBox.Text=F(_clip?.LoopPeriod??_defaultLoopPeriod);
         EffectLabel.Text=_clip is null?$"{ProductInfo.EffectName(options.Kind)} · ＋버튼으로 클립 추가":$"{ProductInfo.EffectName(options.Kind)} · 선택 클립";
-        QuickClipTitle.Text=_clip is null?"빠른 조정 · 클립을 선택하세요":$"빠른 조정 · {ProductInfo.EffectName(options.Kind)} ({F(_clip.Duration)}초)";
+        QuickClipTitle.Text=_clip is null?"빠른 조정 · 클립을 선택하세요":$"{ProductInfo.EffectName(options.Kind)} · {ProductInfo.StrengthName(options.Strength)} · {F(options.Speed)}x · {F(_clip.Duration)}초";
         QuickClipBar.IsEnabled=_clip is not null&&!_busy;
         QuickStrengthBox.SelectedIndex=ProductInfo.StrengthIndex(options.Strength);QuickSpeedBox.Text=F(options.Speed);QuickLoopCheck.IsChecked=_clip?.Loop??_defaultLoop;
         var strengthIndex = ProductInfo.StrengthIndex(options.Strength);
@@ -305,12 +305,85 @@ public partial class MainWindow : Window
     private void ClipOptionsChanged(object sender,RoutedEventArgs e)
     {if(_loading||_busy)return;if(CommitClip(true)){MarkEdited();if(!_gestureActive)LoadClipFields();RefreshTimeline();}}
     private void ClipComboChanged(object sender,SelectionChangedEventArgs e)=>QueueEdit(()=>ClipOptionsChanged(sender,e));
+    private Window? _clipPropertiesWindow;
+    public Window? DetachedClipPropertiesWindow => _clipPropertiesWindow;
+    private void ToggleQuickAdjust(object sender,RoutedEventArgs e)=>SetQuickAdjustOpen(QuickSlidersPanel.Visibility!=Visibility.Visible);
+    private void SetQuickAdjustOpen(bool open)
+    {
+        if(QuickSlidersPanel is null)return;
+        QuickSlidersPanel.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+        if(QuickAdjustToggleButton is not null)QuickAdjustToggleButton.Content=open?"조정 ▾":"조정 ▸";
+        ApplyPanelSizes();
+    }
+    private void OpenQuickAndDetails()
+    {
+        if(_busy)return;
+        if(_clipPropertiesWindow is not null){_clipPropertiesWindow.Activate();return;}
+        if(QuickClipHost is null||QuickClipBar is null)return;
+        QuickClipHost.Children.Remove(QuickClipBar);
+        QuickClipBar.Visibility=Visibility.Visible;
+        if(QuickSlidersPanel is not null)QuickSlidersPanel.Visibility=Visibility.Visible;
+        if(QuickAdjustToggleButton is not null)QuickAdjustToggleButton.Content="조정 ▾";
+        if(ClipPropertiesDrawer is not null){ClipPropertiesDrawer.Visibility=Visibility.Visible;ClipPropertiesDrawer.MaxHeight=double.PositiveInfinity;}
+        if(ClipDetailsToggleButton is not null)ClipDetailsToggleButton.Content="세부 ▾";
+        var popup=new Window
+        {
+            Title="빠른 조정 / 세부 속성 · "+ProductInfo.Credit,
+            Content=QuickClipBar,
+            Width=420,Height=560,MinWidth=340,MinHeight=360,
+            ResizeMode=ResizeMode.CanResize,
+            Owner=_effectsWindow??this,
+            Background=Background,Foreground=Foreground,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner
+        };
+        popup.PreviewKeyDown+=EditorKeyDown;
+        popup.PreviewKeyUp+=EditorKeyUp;
+        popup.Deactivated+=WindowDeactivated;
+        popup.Closed+=(_,_)=>
+        {
+            popup.Content=null;
+            _clipPropertiesWindow=null;
+            QuickClipBar.Visibility=Visibility.Collapsed;
+            if(QuickSlidersPanel is not null)QuickSlidersPanel.Visibility=Visibility.Collapsed;
+            if(QuickAdjustToggleButton is not null)QuickAdjustToggleButton.Content="조정 ▸";
+            if(ClipPropertiesDrawer is not null){ClipPropertiesDrawer.Visibility=Visibility.Collapsed;ClipPropertiesDrawer.MaxHeight=250;}
+            if(ClipDetailsToggleButton is not null)ClipDetailsToggleButton.Content="세부 ▸";
+            if(!QuickClipHost.Children.Contains(QuickClipBar))QuickClipHost.Children.Add(QuickClipBar);
+            ApplyPanelSizes();
+        };
+        if(Environment.GetEnvironmentVariable("LIVECG_DISABLE_WORKSPACE_RESTORE")=="1")
+        {
+            popup.WindowStartupLocation=WindowStartupLocation.Manual;
+            popup.Left=-16000;popup.Top=-16000;popup.ShowInTaskbar=false;popup.ShowActivated=false;
+        }
+        _clipPropertiesWindow=popup;
+        popup.Show();
+        ApplyPanelSizes();
+    }
+    private void CloseClipPropertiesWindow()
+    {
+        if(_clipPropertiesWindow is { } popup)popup.Close();
+    }
+    private void AddSpecificEffect(EffectKind kind,bool atCursor)
+    {
+        if(kind==EffectKind.TravelRoute){OpenTravelRoute(this,new RoutedEventArgs());return;}
+        if(_busy||_region is null){Notify("먼저 효과를 적용할 영역을 선택하세요.");return;}
+        if(!CommitClip(true))return;
+        var options=(_clip?.Options??_defaultEffect).Current() with{Kind=kind};
+        var clip=TimelineRules.Append(_region,options,_clip?.Duration??_defaultClipDuration,_video.Fps);
+        clip.Loop=_clip?.Loop??_defaultLoop;clip.LoopPeriod=_clip?.LoopPeriod??_defaultLoopPeriod;
+        if(atCursor)TimelineRules.SetTiming(clip,_time,clip.Duration,_video.Fps);
+        _clip=clip;_selectionEpoch++;LoadClipFields();TimelineEditor.SelectedClip=clip;MarkEdited();RefreshRegionList();UpdateSelectionLabel();RefreshTimeline();
+        Seek(clip.Start+clip.Duration*.45,true);
+    }
     private void OpenClipPropertiesTab(object sender,RoutedEventArgs e)=>SetClipPropertiesDrawerOpen(ClipPropertiesDrawer.Visibility!=Visibility.Visible);
     private void SetClipPropertiesDrawerOpen(bool open)
     {
         if(ClipPropertiesDrawer is null)return;
+        if(open&&_clipPropertiesWindow is null){OpenQuickAndDetails();return;}
+        if(!open&&_clipPropertiesWindow is not null){CloseClipPropertiesWindow();return;}
         ClipPropertiesDrawer.Visibility=open?Visibility.Visible:Visibility.Collapsed;
-        if(ClipDetailsToggleButton is not null)ClipDetailsToggleButton.Content=open?"세부 속성 ▾":"세부 속성 ▸";
+        if(ClipDetailsToggleButton is not null)ClipDetailsToggleButton.Content=open?"세부 ▾":"세부 ▸";
         ApplyPanelSizes();
     }
     private void QuickStrengthChanged(object sender,SelectionChangedEventArgs e)
@@ -767,7 +840,7 @@ public partial class MainWindow : Window
     {
         if(_busy){e.Cancel=true;_workCts?.Cancel();Notify("현재 작업을 취소하고 있습니다. 멈춘 뒤 다시 닫으세요.");return;}
         if(!ConfirmStudiosClose()||!ConfirmDiscard()){e.Cancel=true;return;}
-        _checkpoint.Stop();ClearCheckpoint();CloseWorkspace();_clock.Stop();(Resources["LayerThumbnail"] as IDisposable)?.Dispose();Preview.Dispose();foreach(var t in _thumbnails)t.Dispose();
+        _checkpoint.Stop();ClearCheckpoint();CloseClipPropertiesWindow();CloseWorkspace();_clock.Stop();(Resources["LayerThumbnail"] as IDisposable)?.Dispose();Preview.Dispose();foreach(var t in _thumbnails)t.Dispose();
     }
     private void ShowHelp(object sender,RoutedEventArgs e)=>MessageBox.Show(this,
         "최초 제작: 이미지 추가 → 효과 적용 → 좌측 출력 설정에서 OBS 출력 → 작업 저장. OBS에 자료명.html을 등록하세요.\n\n"+
