@@ -254,16 +254,64 @@ public partial class MainWindow
         if (RestoreHiddenBasicButton is not null)
         {
             RestoreHiddenBasicButton.Visibility = hiddenEffectsCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-            RestoreHiddenBasicButton.Content = $"휴지통 복원 ({hiddenEffectsCount})";
+            RestoreHiddenBasicButton.Content = $"복원 ({hiddenEffectsCount})";
         }
+        if (OpenTrashFromBasicButton is not null)
+            OpenTrashFromBasicButton.Visibility = trashedBuiltinsCount > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var trashedPresetsCount = trashItems.Count(item => item.Origin == CatalogItemOrigin.Preset);
         var hiddenPresetsCount = trashedPresetsCount + _visibilitySettings.HiddenPresets.Count(id => _bundledEffects.Any(asset => asset.Id == id));
         if (RestoreHiddenNewButton is not null)
         {
             RestoreHiddenNewButton.Visibility = hiddenPresetsCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-            RestoreHiddenNewButton.Content = $"휴지통 복원 ({hiddenPresetsCount})";
+            RestoreHiddenNewButton.Content = $"복원 ({hiddenPresetsCount})";
         }
+        if (OpenTrashFromPresetButton is not null)
+            OpenTrashFromPresetButton.Visibility = trashedPresetsCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var totalTrashCount = trashItems.Count;
+        var trashHighlight = (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(totalTrashCount > 0 ? "#FF9AA5" : "#DFE7EE")!;
+        if (EffectManagerButton is not null)
+        {
+            EffectManagerButton.Content = totalTrashCount > 0 ? $"🗑 휴지통 ({totalTrashCount})" : "🗑 휴지통 · 관리";
+            EffectManagerButton.Foreground = trashHighlight;
+        }
+        if (PersonalTrashButton is not null)
+        {
+            PersonalTrashButton.Content = totalTrashCount > 0 ? $"🗑 ({totalTrashCount})" : "🗑";
+            PersonalTrashButton.Foreground = trashHighlight;
+        }
+    }
+
+    private void OpenPersonalAssetMenu(object sender, RoutedEventArgs e)
+    {
+        if (_busy || sender is not Button button) return;
+        var hasSelected = SelectedAsset is not null;
+        var hasRegionClips = _region is not null && _region.Clips.Count > 0;
+        var menu = new ContextMenu();
+
+        void Add(string header, RoutedEventHandler handler, bool enabled = true)
+        {
+            var item = new MenuItem { Header = header, IsEnabled = enabled };
+            item.Click += handler;
+            menu.Items.Add(item);
+        }
+
+        Add("새 키프레임 모션 만들기", NewMotionAsset);
+        Add("현재 영역 조합 저장 (스튜디오)", SaveEffectCombo, hasRegionClips);
+        menu.Items.Add(new Separator());
+        Add("선택한 내 효과 편집", EditAsset, hasSelected);
+        Add("선택한 내 효과 복제", DuplicateAsset, hasSelected);
+        Add("선택한 클립을 내 효과로 교체", UpdateAssetClip, hasSelected && _clip is not null);
+        Add("선택한 내 효과 내보내기 (.lcgeffect.json)", ExportAsset, hasSelected);
+        Add("선택한 내 효과 즐겨찾기 토글", FavoriteAsset, hasSelected);
+        menu.Items.Add(new Separator());
+        Add("내 효과 폴더 열기", OpenAssetFolder);
+        Add("효과 목록 새로고침", ReloadAssets);
+        Add("🗑 휴지통 · 영구 삭제 열기...", OpenEffectManager);
+
+        menu.PlacementTarget = button;
+        menu.IsOpen = true;
     }
 
     private void HideEffectKind(EffectKind kind)

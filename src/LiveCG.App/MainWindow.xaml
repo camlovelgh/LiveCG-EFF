@@ -236,7 +236,7 @@
      <Button x:Name="HeaderCopyButton" Content="복사" Click="CopyClip" Padding="6,2" FontSize="11" ToolTip="선택한 효과 클립 또는 마스크를 복사합니다. (Ctrl+C)"/>
      <Button x:Name="HeaderPasteButton" Content="붙여넣기" Click="PasteClip" IsEnabled="False" Padding="6,2" FontSize="11" ToolTip="복사한 효과 클립 또는 마스크를 붙여넣습니다. (Ctrl+V)"/>
      <Button x:Name="HeaderResetButton" Content="초기화" Click="ResetSelectedEffect" IsEnabled="False" Padding="6,2" FontSize="11" ToolTip="선택한 효과의 강도·속도·색상·반복 설정을 기본값으로 초기화합니다."/>
-     <Button x:Name="EffectManagerButton" Content="관리" Click="OpenEffectManager" Padding="6,2" FontSize="11" ToolTip="효과·프리셋 휴지통, 영구 삭제 및 플러그인(.lcgeffect.json) 추가"/>
+     <Button x:Name="EffectManagerButton" Content="🗑 휴지통 · 관리" Click="OpenEffectManager" Padding="6,2" FontSize="11" ToolTip="휴지통에 보낸 효과·프리셋을 복원하거나 영구 삭제하고, 새 효과 파일(.lcgeffect.json)을 관리합니다."/>
     </WrapPanel>
     <TextBox x:Name="RegionNameBox" Visibility="Collapsed" LostFocus="RegionPropertiesChanged"/><CheckBox x:Name="RegionLockCheck" Visibility="Collapsed" Checked="RegionPropertiesChanged" Unchecked="RegionPropertiesChanged"/>
    </StackPanel>
@@ -303,7 +303,8 @@
       <WrapPanel Margin="0,1,0,2">
        <Button x:Name="AppendNewEffectButton" Style="{StaticResource AppendEffectButton}" Click="AddClip" Padding="6,3" FontSize="11"/>
        <Button x:Name="NewEffectAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor" Padding="6,3" FontSize="11"/>
-       <Button x:Name="RestoreHiddenBasicButton" Content="숨김 복원" Click="RestoreHiddenBasicEffects" Visibility="Collapsed" Padding="6,3" FontSize="11" ToolTip="목록에서 숨긴 효과를 다시 표시합니다."/>
+       <Button x:Name="RestoreHiddenBasicButton" Content="숨김 복원" Click="RestoreHiddenBasicEffects" Visibility="Collapsed" Padding="6,3" FontSize="11" ToolTip="휴지통에 보낸 기본·NEW 효과를 즉시 복원합니다."/>
+       <Button x:Name="OpenTrashFromBasicButton" Content="🗑 영구 삭제" Click="OpenEffectManager" Visibility="Collapsed" Padding="6,3" FontSize="11" Foreground="#FF9AA5" ToolTip="휴지통·관리자 창을 열어 효과를 완전히 삭제하거나 선택 복원합니다."/>
       </WrapPanel>
      </StackPanel>
      <ScrollViewer VerticalScrollBarVisibility="Auto" Background="Transparent">
@@ -334,7 +335,8 @@
       </DockPanel>
       <WrapPanel Margin="2,1,2,2" VerticalAlignment="Center">
        <CheckBox x:Name="IncludeSinglePresetsCheck" Content="단일 프리셋 포함" IsChecked="False" FontSize="11" Foreground="#9AB7C7" VerticalAlignment="Center" Margin="2,2,8,2" Checked="EffectCatalogFilterChanged" Unchecked="EffectCatalogFilterChanged" ToolTip="효과 탭과 중복되는 단일 효과 프리셋 10종도 함께 표시합니다."/>
-       <Button x:Name="RestoreHiddenNewButton" Content="숨김 복원" Click="RestoreHiddenNewEffects" Visibility="Collapsed" Padding="6,2" FontSize="11" ToolTip="숨긴 번들 모션 프리셋을 다시 표시합니다."/>
+       <Button x:Name="RestoreHiddenNewButton" Content="숨김 복원" Click="RestoreHiddenNewEffects" Visibility="Collapsed" Padding="6,2" FontSize="11" ToolTip="휴지통에 보낸 모션 프리셋을 즉시 복원합니다."/>
+       <Button x:Name="OpenTrashFromPresetButton" Content="🗑 영구 삭제" Click="OpenEffectManager" Visibility="Collapsed" Padding="6,2" FontSize="11" Foreground="#FF9AA5" ToolTip="휴지통·관리자 창을 열어 프리셋을 완전히 삭제하거나 선택 복원합니다."/>
       </WrapPanel>
       <TextBlock x:Name="BundledPresetTitle" Text="모션 프리셋" Foreground="#9AB7C7" Margin="4,4,4,3"/>
      </StackPanel>
@@ -371,10 +373,23 @@
      <Grid>
       <DockPanel x:Name="PersonalAssetsPanel">
        <StackPanel DockPanel.Dock="Top">
-        <TextBox x:Name="AssetSearchBox" ToolTip="내 효과 이름 / 분류 검색" TextChanged="FilterAssetSearch"/>
-        <WrapPanel><Button x:Name="AppendPersonalEffectButton" Style="{StaticResource AppendEffectButton}" Click="AddClip" Padding="6,3" FontSize="11"/><Button x:Name="PersonalEffectAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor" Padding="6,3" FontSize="11"/></WrapPanel>
-        <WrapPanel><Button x:Name="QuickSavePersonalEffectButton" Content="＋ 현재 효과 저장" Click="QuickSavePersonalEffect" Padding="6,3" FontSize="11" ToolTip="선택한 영역의 효과를 내 효과(assets)에 즉시 저장합니다."/><Button x:Name="QuickImportPersonalEffectButton" Content="가져오기" Click="ImportAsset" Padding="6,3" FontSize="11" ToolTip=".lcgeffect.json 파일을 내 효과로 가져옵니다."/><Button x:Name="QuickDeletePersonalEffectButton" Content="삭제" Click="DeleteAsset" Padding="6,3" FontSize="11" ToolTip="선택한 내 효과를 삭제합니다."/><Button Content="새 모션" Click="NewMotionAsset" Padding="6,3" FontSize="11"/><Button Content="조합 저장" Click="SaveEffectCombo" Padding="6,3" FontSize="11"/><Button Content="편집" Click="EditAsset" Padding="6,3" FontSize="11"/><Button Content="효과 폴더" Click="OpenAssetFolder" Padding="6,3" FontSize="11"/><Button Content="새로고침" Click="ReloadAssets" Padding="6,3" FontSize="11"/></WrapPanel>
-        <Expander Header="에셋 관리 · 업데이트 / 복제 / 내보내기" Foreground="#BBAFD0"><WrapPanel><Button Content="업데이트" Click="UpdateAssetClip"/><Button Content="복제" Click="DuplicateAsset"/><Button Content="내보내기" Click="ExportAsset"/><Button Content="★" Click="FavoriteAsset"/></WrapPanel></Expander>
+        <DockPanel Margin="2,1,2,2">
+         <Button x:Name="PersonalAssetMenuButton" DockPanel.Dock="Right" Content="⋯" Click="OpenPersonalAssetMenu" Width="26" Padding="0,2" Margin="3,0,0,0" FontSize="11" ToolTip="새 모션·편집·복제·내보내기·폴더 열기 등 추가 기능"/>
+         <Button x:Name="PersonalTrashButton" DockPanel.Dock="Right" Content="🗑" Click="OpenEffectManager" Padding="6,2" Margin="3,0,0,0" FontSize="11" ToolTip="휴지통 열기 (복원 · 영구 삭제)"/>
+         <Grid>
+          <TextBox x:Name="AssetSearchBox" ToolTip="내 효과 이름 / 분류 검색" TextChanged="FilterAssetSearch"/>
+          <TextBlock Text="내 효과 검색..." IsHitTestVisible="False" Foreground="#7A95A8" FontSize="11" VerticalAlignment="Center" Margin="7,0,0,0">
+           <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text.Length, ElementName=AssetSearchBox}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+          </TextBlock>
+         </Grid>
+        </DockPanel>
+        <WrapPanel Margin="0,1,0,3">
+         <Button x:Name="QuickSavePersonalEffectButton" Content="＋ 저장" Click="QuickSavePersonalEffect" Padding="6,3" FontSize="11" ToolTip="현재 선택한 영역의 효과를 내 효과에 즉시 저장합니다."/>
+         <Button x:Name="QuickImportPersonalEffectButton" Content="파일 추가" Click="ImportAsset" Padding="6,3" FontSize="11" ToolTip=".lcgeffect.json 파일을 내 효과로 가져옵니다. (여기에 드래그앤드롭도 가능)"/>
+         <Button x:Name="QuickDeletePersonalEffectButton" Content="삭제" Click="DeleteAsset" Padding="6,3" FontSize="11" ToolTip="선택한 내 효과를 휴지통으로 이동합니다."/>
+         <Button x:Name="AppendPersonalEffectButton" Style="{StaticResource AppendEffectButton}" Click="AddClip" Padding="6,3" FontSize="11"/>
+         <Button x:Name="PersonalEffectAtCursorButton" Style="{StaticResource CursorEffectButton}" Click="AddClipAtCursor" Padding="6,3" FontSize="11"/>
+        </WrapPanel>
        </StackPanel>
        <ListBox x:Name="AssetList" Background="Transparent" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"><ListBox.ItemTemplate><DataTemplate>
         <StackPanel Background="Transparent" MouseLeftButtonDown="ApplyAssetClicked" ContextMenuOpening="OpenAssetFavoriteMenu"><StackPanel.ContextMenu><ContextMenu/></StackPanel.ContextMenu>

@@ -109,6 +109,9 @@ public partial class MainWindow
             hideItem=new MenuItem{Header="휴지통으로 이동"};
             hideItem.Click+=(_,_)=>HideEffectKind(kind);
             menu.Items.Add(hideItem);
+            var trashMgr=new MenuItem{Header="🗑 휴지통 · 영구 삭제 열기..."};
+            trashMgr.Click+=OpenEffectManager;
+            menu.Items.Add(trashMgr);
         }
         menu.Opened+=(_,_)=>
         {
@@ -150,12 +153,29 @@ public partial class MainWindow
             var trash=new MenuItem{Header="휴지통으로 이동",IsEnabled=!_busy};
             trash.Click+=(_,_)=>HideBundledPreset(asset);
             menu.Items.Add(trash);
+            var mgr=new MenuItem{Header="🗑 휴지통 · 영구 삭제 열기...",IsEnabled=!_busy};
+            mgr.Click+=OpenEffectManager;
+            menu.Items.Add(mgr);
         }
         else
         {
+            menu.Items.Add(new Separator());
+            var edit=new MenuItem{Header="편집 (스튜디오)",IsEnabled=!_busy};
+            edit.Click+=(_,_)=>OpenStudio(asset.Copy());
+            menu.Items.Add(edit);
+            var dup=new MenuItem{Header="복제",IsEnabled=!_busy};
+            dup.Click+=(_,_)=>{AssetList.SelectedItem=asset;DuplicateAsset(this,new RoutedEventArgs());};
+            menu.Items.Add(dup);
+            var exp=new MenuItem{Header="내보내기 (.lcgeffect.json)",IsEnabled=!_busy};
+            exp.Click+=(_,_)=>{AssetList.SelectedItem=asset;ExportAsset(this,new RoutedEventArgs());};
+            menu.Items.Add(exp);
+            menu.Items.Add(new Separator());
             var trash=new MenuItem{Header="휴지통으로 이동",IsEnabled=!_busy};
             trash.Click+=(_,_)=>{try{AssetStore.Remove(asset.Id);RefreshAssets();Notify($"내 효과 휴지통으로 이동 · {asset.Name}");}catch(Exception ex){Error(ex);}};
             menu.Items.Add(trash);
+            var mgr=new MenuItem{Header="🗑 휴지통 · 영구 삭제 열기...",IsEnabled=!_busy};
+            mgr.Click+=OpenEffectManager;
+            menu.Items.Add(mgr);
         }
     }
 
