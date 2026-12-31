@@ -11,6 +11,8 @@ public partial class MainWindow
 
     private EffectVisibilitySettings _visibilitySettings = new([], []);
     private EffectUiCategory _selectedEffectCategory = EffectUiCategory.All;
+    private EffectManagerWindow? _effectManagerWindow;
+    public EffectManagerWindow? EffectManagerPopup => _effectManagerWindow;
     private static string VisibilitySettingsPath => Path.Combine(DocumentStore.DataDirectory, "hidden-effects.json");
 
     private static EffectUiCategory CategoryOf(EffectKind kind) => kind switch
@@ -116,6 +118,78 @@ public partial class MainWindow
 
     private void EffectCatalogFilterChanged(object sender, RoutedEventArgs e) => ApplyEffectCatalogFilters();
 
+    private void OpenEffectManager(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        if (_effectManagerWindow is not null)
+        {
+            _effectManagerWindow.RefreshList();
+            _effectManagerWindow.Activate();
+            return;
+        }
+        var manager = new EffectManagerWindow { Owner = _effectsWindow ?? this };
+        manager.Changed += () => RefreshAssets();
+        manager.Closed += (_, _) => _effectManagerWindow = null;
+        _effectManagerWindow = manager;
+        manager.Show();
+    }
+
+    private void CloseEffectManagerWindow()
+    {
+        _effectManagerWindow?.Close();
+        _effectManagerWindow = null;
+    }
+
+    private void EffectPluginDragOver(object sender, DragEventArgs e)
+    {
+        if (!_busy && e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            var files = (string[])e.Data.GetData(DataFormats.FileDrop);
+            if (files.Any(p => p.EndsWith(".lcgeffect.json", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
+            {
+                e.Effects = DragDropEffects.Copy;
+                e.Handled = true;
+                return;
+            }
+        }
+        e.Effects = DragDropEffects.None;
+    }
+
+    private void EffectPluginDropped(object sender, DragEventArgs e)
+    {
+        if (_busy || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        var files = ((string[])e.Data.GetData(DataFormats.FileDrop))
+            .Where(p => p.EndsWith(".lcgeffect.json", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (files.Length == 0) return;
+        e.Handled = true;
+        var toPresets = EffectsTabs.SelectedIndex == 1;
+        var imported = 0;
+        var errors = new List<string>();
+        foreach (var path in files)
+        {
+            try
+            {
+                EffectCatalogStore.ImportPluginFile(path, toPresets);
+                imported++;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                errors.Add(Path.GetFileName(path) + ": " + ex.Message);
+            }
+        }
+        RefreshAssets();
+        if (imported > 0)
+        {
+            var target = toPresets ? "모션 프리셋" : "내 효과";
+            Notify($"{target}에 {imported}개 효과 플러그인을 추가했습니다." + (errors.Count > 0 ? $" (실패 {errors.Count}개)" : ""));
+        }
+        else if (errors.Count > 0)
+        {
+            Notify("효과 파일을 추가하지 못했습니다 · " + errors[0]);
+        }
+    }
+
     private void ApplyEffectCatalogFilters()
     {
         var effectQuery = BasicEffectSearchBox?.Text.Trim() ?? "";
@@ -123,12 +197,15 @@ public partial class MainWindow
         var presetQuery = NewEffectSearchBox?.Text.Trim() ?? "";
         var presetFavoritesOnly = NewFavoriteFilterButton?.IsChecked == true;
         var includeSinglePresets = IncludeSinglePresetsCheck?.IsChecked == true;
+        var activeBuiltins = EffectCatalogStore.ListActiveBuiltinKinds();
+        var trashItems = EffectCatalogStore.ListTrash();
 
         var visibleBasic = 0;
         var visibleNew = 0;
         foreach (var thumbnail in _thumbnails)
         {
             var isNew = ProductInfo.IsNewEffect(thumbnail.Kind);
+            var active = activeBuiltins.Contains(thumbnail.Kind);
             var hidden = _visibilitySettings.HiddenEffects.Contains(thumbnail.Kind);
             var name = ProductInfo.EffectName(thumbnail.Kind);
             var matchesCategory = _selectedEffectCategory == EffectUiCategory.All || CategoryOf(thumbnail.Kind) == _selectedEffectCategory;
@@ -136,7 +213,7 @@ public partial class MainWindow
                 || name.Contains(effectQuery, StringComparison.OrdinalIgnoreCase)
                 || thumbnail.Kind.ToString().Contains(effectQuery, StringComparison.OrdinalIgnoreCase);
             var matchesFavorite = !effectFavoritesOnly || _favorites.Effects.Contains(thumbnail.Kind);
-            var visible = !hidden && matchesCategory && matchesQuery && matchesFavorite;
+            var visible = active && !hidden && matchesCategory && matchesQuery && matchesFavorite;
             thumbnail.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             if (visible)
             {
@@ -172,18 +249,20 @@ public partial class MainWindow
             }
         }
 
-        var hiddenEffectsCount = _visibilitySettings.HiddenEffects.Count;
+        var trashedBuiltinsCount = trashItems.Count(item => item.Origin == CatalogItemOrigin.Builtin);
+        var hiddenEffectsCount = trashedBuiltinsCount + _visibilitySettings.HiddenEffects.Count;
         if (RestoreHiddenBasicButton is not null)
         {
             RestoreHiddenBasicButton.Visibility = hiddenEffectsCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-            RestoreHiddenBasicButton.Content = $"숨김 복원 ({hiddenEffectsCount})";
+            RestoreHiddenBasicButton.Content = $"휴지통 복원 ({hiddenEffectsCount})";
         }
 
-        var hiddenPresetsCount = _visibilitySettings.HiddenPresets.Count(id => _bundledEffects.Any(asset => asset.Id == id));
+        var trashedPresetsCount = trashItems.Count(item => item.Origin == CatalogItemOrigin.Preset);
+        var hiddenPresetsCount = trashedPresetsCount + _visibilitySettings.HiddenPresets.Count(id => _bundledEffects.Any(asset => asset.Id == id));
         if (RestoreHiddenNewButton is not null)
         {
             RestoreHiddenNewButton.Visibility = hiddenPresetsCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-            RestoreHiddenNewButton.Content = $"숨김 복원 ({hiddenPresetsCount})";
+            RestoreHiddenNewButton.Content = $"휴지통 복원 ({hiddenPresetsCount})";
         }
     }
 
@@ -192,11 +271,11 @@ public partial class MainWindow
         if (_busy) return;
         try
         {
-            var next = new EffectVisibilitySettings(
-                new HashSet<EffectKind>(_visibilitySettings.HiddenEffects) { kind },
-                new HashSet<Guid>(_visibilitySettings.HiddenPresets));
-            SaveVisibilitySettings(next);
-            Notify($"효과 숨김 · {ProductInfo.EffectName(kind)} (숨김 복원으로 다시 표시 가능)");
+            EffectCatalogStore.MoveBuiltinToTrash(kind);
+            ApplyEffectCatalogFilters();
+            RefreshFavorites();
+            _effectManagerWindow?.RefreshList();
+            Notify($"휴지통으로 이동 · {ProductInfo.EffectName(kind)} ('관리'에서 복원 또는 영구 삭제 가능)");
         }
         catch (Exception ex) { Error(ex); }
     }
@@ -206,11 +285,9 @@ public partial class MainWindow
         if (_busy) return;
         try
         {
-            var next = new EffectVisibilitySettings(
-                new HashSet<EffectKind>(_visibilitySettings.HiddenEffects),
-                new HashSet<Guid>(_visibilitySettings.HiddenPresets) { asset.Id });
-            SaveVisibilitySettings(next);
-            Notify($"번들 프리셋 숨김 · {asset.Name} (원본 유지 · 숨김 복원 가능)");
+            EffectCatalogStore.MovePresetToTrash(asset.Id);
+            RefreshAssets();
+            Notify($"프리셋 휴지통으로 이동 · {asset.Name} ('관리'에서 복원 또는 영구 삭제 가능)");
         }
         catch (Exception ex) { Error(ex); }
     }
@@ -220,8 +297,14 @@ public partial class MainWindow
         if (_busy) return;
         try
         {
-            SaveVisibilitySettings(new EffectVisibilitySettings([], new HashSet<Guid>(_visibilitySettings.HiddenPresets)));
-            Notify("숨긴 효과를 모두 복원했습니다.");
+            EffectCatalogStore.RestoreAllTrash(CatalogItemOrigin.Builtin);
+            if (_visibilitySettings.HiddenEffects.Count > 0)
+                SaveVisibilitySettings(new EffectVisibilitySettings([], new HashSet<Guid>(_visibilitySettings.HiddenPresets)));
+            else
+                ApplyEffectCatalogFilters();
+            RefreshFavorites();
+            _effectManagerWindow?.RefreshList();
+            Notify("휴지통의 기본/NEW 효과를 모두 복원했습니다.");
         }
         catch (Exception ex) { Error(ex); }
     }
@@ -231,8 +314,11 @@ public partial class MainWindow
         if (_busy) return;
         try
         {
-            SaveVisibilitySettings(new EffectVisibilitySettings(new HashSet<EffectKind>(_visibilitySettings.HiddenEffects), []));
-            Notify("숨긴 번들 모션 프리셋을 모두 복원했습니다.");
+            EffectCatalogStore.RestoreAllTrash(CatalogItemOrigin.Preset);
+            if (_visibilitySettings.HiddenPresets.Count > 0)
+                SaveVisibilitySettings(new EffectVisibilitySettings(new HashSet<EffectKind>(_visibilitySettings.HiddenEffects), []));
+            RefreshAssets();
+            Notify("휴지통의 모션 프리셋을 모두 복원했습니다.");
         }
         catch (Exception ex) { Error(ex); }
     }

@@ -101,7 +101,7 @@ public partial class MainWindow
         try{_workspace.Save();}catch(IOException ex){Notify("화면 배치 저장: "+ex.Message);}
     }
     private bool ConfirmStudiosClose()=>_studios.All(studio=>studio.ConfirmClose());
-    private void CloseWorkspace(){if(_shuttingDown)return;SaveWorkspace();_shuttingDown=true;foreach(var studio in _studios.ToArray())studio.Close();AreaDetailsPopup.IsOpen=false;_previewWindow?.Close();_effectsWindow?.Close();}
+    private void CloseWorkspace(){if(_shuttingDown)return;SaveWorkspace();_shuttingDown=true;foreach(var studio in _studios.ToArray())studio.Close();AreaDetailsPopup.IsOpen=false;_previewWindow?.Close();_effectsWindow?.Close();CloseEffectManagerWindow();}
     private void SetWorkspaceBusy(bool busy){PreviewPanel.IsEnabled=!busy;EffectsPanel.IsEnabled=!busy;if(_previewWindow is not null)_previewWindow.IsEnabled=!busy;if(_effectsWindow is not null)_effectsWindow.IsEnabled=!busy;}
     private void AddFileMenu()
     {
@@ -182,10 +182,11 @@ public partial class MainWindow
     private void RefreshAssets(bool announce=false)
     {
         _assets=AssetStore.List(out var errors);
-        _bundledEffects=AssetStore.ListBundled(out var bundledErrors);
+        _bundledEffects=EffectCatalogStore.ListActivePresets(out var bundledErrors);
         FilterAssetSearch(this,new TextChangedEventArgs(TextBox.TextChangedEvent,UndoAction.None));
         ApplyEffectCatalogFilters();
         RefreshFavorites();
+        _effectManagerWindow?.RefreshList();
         errors.AddRange(bundledErrors);
         if(errors.Count>0)Notify("일부 효과 파일을 건너뛰었습니다 · "+errors[0]);
         else if(announce)Notify("효과 목록을 다시 불러왔습니다.");

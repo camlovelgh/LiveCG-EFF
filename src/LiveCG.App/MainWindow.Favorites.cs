@@ -36,7 +36,8 @@ public partial class MainWindow
 
     private void RefreshFavorites()
     {
-        var catalog=_thumbnails.Select(item=>new FavoriteEntry(ProductInfo.EffectName(item.Kind),Kind:item.Kind))
+        var activeBuiltins = EffectCatalogStore.ListActiveBuiltinKinds();
+        var catalog=_thumbnails.Where(item=>activeBuiltins.Contains(item.Kind)).Select(item=>new FavoriteEntry(ProductInfo.EffectName(item.Kind),Kind:item.Kind))
             .Concat(_bundledEffects.Select(asset=>new FavoriteEntry(asset.Name+" · 프리셋",Asset:asset,Bundled:true)))
             .Concat(_assets.Select(asset=>new FavoriteEntry(asset.Name,Asset:asset)))
             .ToList();
@@ -105,7 +106,7 @@ public partial class MainWindow
             deleteItem.Click+=DeleteClip;
             menu.Items.Add(deleteItem);
             menu.Items.Add(new Separator());
-            hideItem=new MenuItem{Header="목록에서 숨기기"};
+            hideItem=new MenuItem{Header="휴지통으로 이동"};
             hideItem.Click+=(_,_)=>HideEffectKind(kind);
             menu.Items.Add(hideItem);
         }
@@ -146,9 +147,15 @@ public partial class MainWindow
         AddFavoriteMenuItem(menu,new(asset.Name,Asset:asset,Bundled:bundled));
         if(bundled)
         {
-            var hide=new MenuItem{Header="목록에서 숨기기",IsEnabled=!_busy};
-            hide.Click+=(_,_)=>HideBundledPreset(asset);
-            menu.Items.Add(hide);
+            var trash=new MenuItem{Header="휴지통으로 이동",IsEnabled=!_busy};
+            trash.Click+=(_,_)=>HideBundledPreset(asset);
+            menu.Items.Add(trash);
+        }
+        else
+        {
+            var trash=new MenuItem{Header="휴지통으로 이동",IsEnabled=!_busy};
+            trash.Click+=(_,_)=>{try{AssetStore.Remove(asset.Id);RefreshAssets();Notify($"내 효과 휴지통으로 이동 · {asset.Name}");}catch(Exception ex){Error(ex);}};
+            menu.Items.Add(trash);
         }
     }
 

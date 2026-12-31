@@ -340,7 +340,67 @@ internal static class EffectPanelUiChecks
             && glowMenuHeaders.Any(h => h.Contains("뒤에 추가"))
             && glowMenuHeaders.Any(h => h.Contains("커서에 추가"))
             && glowMenuHeaders.Any(h => h.Contains("빠른 조정 / 세부 속성"))
-            && glowMenuHeaders.Any(h => h.Contains("선택 효과 삭제")),
-            "effect thumbnail right-click menu exposes append, cursor-insert, quick adjust, and delete actions while preserving favorite at index 0");
+            && glowMenuHeaders.Any(h => h.Contains("선택 효과 삭제"))
+            && glowMenuHeaders.Any(h => h.Contains("휴지통으로 이동")),
+            "effect thumbnail right-click menu exposes append, cursor-insert, quick adjust, delete, and move-to-trash actions while preserving favorite at index 0");
+
+        // 8. Plugin-style file catalog (builtin 53 + presets 23), trash, permanent delete, reset defaults, plugin import, and EffectManagerWindow
+        EffectCatalogStore.EnsureSeeded();
+        check(EffectCatalogStore.ListActiveBuiltinKinds().Count == 53
+            && EffectCatalogStore.ListActivePresets(out _).Count == 23
+            && File.Exists(EffectCatalogStore.SeedMarkerPath),
+            "plugin catalog seeds 53 built-in effects and 23 bundled presets as individual .lcgeffect.json files under LIVECG_DATA_DIR");
+
+        // Move built-in Glow to trash -> verify file moved -> permanently delete -> verify EnsureSeeded does not revive it -> ResetDefaults restores it
+        Call("HideEffectKind", EffectKind.Glow);
+        Pump();
+        var glowTrash = EffectCatalogStore.ListTrash().FirstOrDefault(i => i.Origin == CatalogItemOrigin.Builtin && i.BuiltinKind == EffectKind.Glow);
+        check(glowTrash is not null && !File.Exists(EffectCatalogStore.BuiltinPathFor(EffectKind.Glow)) && File.Exists(glowTrash.FilePath),
+            "moving a built-in effect to trash moves its .lcgeffect.json file into catalog/trash/builtin");
+        check(EffectCatalogStore.DeleteTrashItemPermanently(glowTrash!), "permanent delete removes trashed built-in effect file from disk");
+        EffectCatalogStore.EnsureSeeded();
+        Call("ApplyEffectCatalogFilters");
+        Pump();
+        check(!EffectCatalogStore.ListActiveBuiltinKinds().Contains(EffectKind.Glow) && glowThumb.Visibility == Visibility.Collapsed,
+            "permanently deleted built-in effect stays deleted across EnsureSeeded/restart");
+        EffectCatalogStore.ResetDefaults();
+        Call("RefreshAssets", false);
+        Pump();
+        check(EffectCatalogStore.ListActiveBuiltinKinds().Contains(EffectKind.Glow) && glowThumb.Visibility == Visibility.Visible,
+            "ResetDefaults restores permanently deleted built-in effects and updates EffectsGrid");
+
+        // Personal asset trash -> restore -> empty trash
+        var pluginFile = Path.Combine(folder, "sample-plugin-drop.lcgeffect.json");
+        var pluginAsset = EffectAsset.NewMotion();
+        pluginAsset.Name = "플러그인 테스트 효과";
+        pluginAsset.ThumbnailPng = "";
+        DocumentStore.Save(pluginFile, pluginAsset);
+        var importedPersonal = EffectCatalogStore.ImportPluginFile(pluginFile, toPresets: false);
+        Call("RefreshAssets", false);
+        Pump();
+        check(File.Exists(AssetStore.PathFor(importedPersonal.Id)) && !string.IsNullOrEmpty(importedPersonal.ThumbnailPng),
+            "ImportPluginFile adds .lcgeffect.json into My Effects and auto-generates thumbnail when empty");
+        AssetStore.Remove(importedPersonal.Id);
+        var personalTrash = EffectCatalogStore.ListTrash().FirstOrDefault(i => i.Origin == CatalogItemOrigin.Personal && i.AssetId == importedPersonal.Id);
+        check(personalTrash is not null, "removed personal asset appears in unified EffectCatalogStore trash");
+        check(EffectCatalogStore.RestoreTrashItem(personalTrash!) && File.Exists(AssetStore.PathFor(importedPersonal.Id)),
+            "RestoreTrashItem restores removed personal asset back into assets directory");
+        AssetStore.Remove(importedPersonal.Id);
+        var emptied = EffectCatalogStore.EmptyTrash();
+        Call("RefreshAssets", false);
+        Pump();
+        check(emptied >= 1 && EffectCatalogStore.ListTrash().Count == 0,
+            "EmptyTrash permanently deletes all remaining trash items");
+
+        // EffectManagerWindow open & close offscreen
+        var managerBtn = C<Button>("EffectManagerButton");
+        Call("OpenEffectManager", managerBtn, new RoutedEventArgs());
+        Pump();
+        check(window.EffectManagerPopup is not null && window.EffectManagerPopup.IsVisible,
+            "EffectManagerButton opens independent EffectManagerWindow");
+        Call("CloseEffectManagerWindow");
+        Pump();
+        check(window.EffectManagerPopup is null,
+            "CloseEffectManagerWindow closes EffectManagerWindow cleanly");
     }
 }

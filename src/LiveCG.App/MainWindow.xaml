@@ -236,6 +236,7 @@
      <Button x:Name="HeaderCopyButton" Content="복사" Click="CopyClip" Padding="6,2" FontSize="11" ToolTip="선택한 효과 클립 또는 마스크를 복사합니다. (Ctrl+C)"/>
      <Button x:Name="HeaderPasteButton" Content="붙여넣기" Click="PasteClip" IsEnabled="False" Padding="6,2" FontSize="11" ToolTip="복사한 효과 클립 또는 마스크를 붙여넣습니다. (Ctrl+V)"/>
      <Button x:Name="HeaderResetButton" Content="초기화" Click="ResetSelectedEffect" IsEnabled="False" Padding="6,2" FontSize="11" ToolTip="선택한 효과의 강도·속도·색상·반복 설정을 기본값으로 초기화합니다."/>
+     <Button x:Name="EffectManagerButton" Content="관리" Click="OpenEffectManager" Padding="6,2" FontSize="11" ToolTip="효과·프리셋 휴지통, 영구 삭제 및 플러그인(.lcgeffect.json) 추가"/>
     </WrapPanel>
     <TextBox x:Name="RegionNameBox" Visibility="Collapsed" LostFocus="RegionPropertiesChanged"/><CheckBox x:Name="RegionLockCheck" Visibility="Collapsed" Checked="RegionPropertiesChanged" Unchecked="RegionPropertiesChanged"/>
    </StackPanel>
@@ -263,7 +264,7 @@
    </DockPanel>
   </Border>
   <GridSplitter x:Name="LayerHeightSplitter" Style="{StaticResource PaneSplitterStyle}" Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" DragStarted="PanelResizeStarted" DragCompleted="LayerHeightChanged" MouseDoubleClick="LayerSplitterDoubleClick" ToolTip="드래그하여 레이어 목록 높이 조절 · 더블클릭 시 기본 높이 복원"/>
-  <TabControl Grid.Row="3" x:Name="EffectsTabs" Background="#14202D" BorderBrush="#354A5C" Foreground="#DFE7EE" Padding="3" SelectionChanged="PropertyTabChanged">
+  <TabControl Grid.Row="3" x:Name="EffectsTabs" Background="#14202D" BorderBrush="#354A5C" Foreground="#DFE7EE" Padding="3" SelectionChanged="PropertyTabChanged" AllowDrop="True" DragOver="EffectPluginDragOver" Drop="EffectPluginDropped">
    <TabControl.Resources>
     <Style TargetType="TabItem">
      <Setter Property="Foreground" Value="#E8F3FA"/><Setter Property="Background" Value="#2C4356"/><Setter Property="MinHeight" Value="36"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="FontSize" Value="11"/><Setter Property="BorderBrush" Value="#5B7891"/>

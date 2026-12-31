@@ -85,11 +85,12 @@ public static class AssetStore
         asset.Validate();
         DocumentStore.Save(CustomPathFor(asset.Id), asset);
     }
-    public static EffectAsset Import(string path){var asset=DocumentStore.Load<EffectAsset>(path).Copy(true);asset.IsNew=true;Save(asset);return asset;}
+    public static EffectAsset Import(string path){var asset=DocumentStore.Load<EffectAsset>(path).Copy(true);asset.IsNew=true;if(string.IsNullOrWhiteSpace(asset.ThumbnailPng))asset.ThumbnailPng=EffectSample.Thumbnail(asset);Save(asset);return asset;}
     public static EffectAsset ImportCustomNew(string path)
     {
         var asset = DocumentStore.Load<EffectAsset>(path).Copy(true);
         asset.IsNew = true;
+        if (string.IsNullOrWhiteSpace(asset.ThumbnailPng)) asset.ThumbnailPng = EffectSample.Thumbnail(asset);
         SaveCustomNew(asset);
         return asset;
     }
@@ -153,5 +154,397 @@ public static class EffectSample
         var (bitmap,bounds)=Stage(null,400,225);using(bitmap)using(var scene=new EffectScene(bitmap))
         using(var frame=scene.Render([new(){Bounds=bounds,Background=BackgroundMode.Transparent,Clips=asset.Clips.Select(c=>c.Copy(false)).ToList()}],new(),asset.Duration*.4))
         using(var image=SKImage.FromBitmap(frame))using(var data=image.Encode(SKEncodedImageFormat.Png,100))return Convert.ToBase64String(data.ToArray());
+    }
+}
+
+public enum CatalogItemOrigin
+{
+    Builtin,
+    Preset,
+    Personal
+}
+
+public sealed record CatalogTrashItem(
+    CatalogItemOrigin Origin,
+    string FilePath,
+    string Name,
+    string Category,
+    EffectKind? BuiltinKind,
+    Guid? AssetId,
+    DateTime DeletedAtUtc)
+{
+    public string OriginLabel => Origin switch
+    {
+        CatalogItemOrigin.Builtin => "기본/NEW",
+        CatalogItemOrigin.Preset => "프리셋",
+        _ => "내 효과"
+    };
+
+    public string DisplayLine => $"[{OriginLabel}] {Name} · {Category} ({DeletedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm})";
+}
+
+public static class EffectCatalogStore
+{
+    public static string CatalogDirectoryPath => Path.Combine(DocumentStore.DataDirectory, "catalog");
+    public static string BuiltinDirectoryPath => Path.Combine(CatalogDirectoryPath, "builtin");
+    public static string PresetDirectoryPath => Path.Combine(CatalogDirectoryPath, "presets");
+    public static string TrashDirectoryPath => Path.Combine(CatalogDirectoryPath, "trash");
+    public static string TrashBuiltinDirectoryPath => Path.Combine(TrashDirectoryPath, "builtin");
+    public static string TrashPresetDirectoryPath => Path.Combine(TrashDirectoryPath, "presets");
+    public static string DeletedPersonalDirectoryPath => Path.Combine(AssetStore.DirectoryPath, "deleted");
+    public static string SeedMarkerPath => Path.Combine(CatalogDirectoryPath, ".seeded");
+
+    public static string BuiltinPathFor(EffectKind kind) => Path.Combine(BuiltinDirectoryPath, kind + ".lcgeffect.json");
+    public static string TrashBuiltinPathFor(EffectKind kind) => Path.Combine(TrashBuiltinDirectoryPath, kind + ".lcgeffect.json");
+    public static string PresetPathFor(Guid id) => Path.Combine(PresetDirectoryPath, id.ToString("N") + ".lcgeffect.json");
+    public static string TrashPresetPathFor(Guid id) => Path.Combine(TrashPresetDirectoryPath, id.ToString("N") + ".lcgeffect.json");
+
+    public static void EnsureSeeded()
+    {
+        if (File.Exists(SeedMarkerPath)) return;
+        SeedMissingDefaults(includeTrashed: false);
+        Directory.CreateDirectory(CatalogDirectoryPath);
+        File.WriteAllText(SeedMarkerPath, DateTime.UtcNow.ToString("O"));
+    }
+
+    public static int ResetDefaults()
+    {
+        var restored = 0;
+        if (Directory.Exists(TrashBuiltinDirectoryPath))
+        {
+            foreach (var file in Directory.EnumerateFiles(TrashBuiltinDirectoryPath, "*.lcgeffect.json"))
+                File.Delete(file);
+        }
+        if (Directory.Exists(TrashPresetDirectoryPath))
+        {
+            foreach (var file in Directory.EnumerateFiles(TrashPresetDirectoryPath, "*.lcgeffect.json"))
+                File.Delete(file);
+        }
+        restored += SeedMissingDefaults(includeTrashed: true);
+        Directory.CreateDirectory(CatalogDirectoryPath);
+        File.WriteAllText(SeedMarkerPath, DateTime.UtcNow.ToString("O"));
+        return restored;
+    }
+
+    private static int SeedMissingDefaults(bool includeTrashed)
+    {
+        Directory.CreateDirectory(BuiltinDirectoryPath);
+        Directory.CreateDirectory(PresetDirectoryPath);
+        var created = 0;
+
+        foreach (var kind in ProductInfo.SelectableEffects.Where(k => k != EffectKind.UserMotion))
+        {
+            var activePath = BuiltinPathFor(kind);
+            var trashPath = TrashBuiltinPathFor(kind);
+            if (File.Exists(activePath)) continue;
+            if (!includeTrashed && File.Exists(trashPath)) continue;
+
+            var asset = new EffectAsset
+            {
+                Id = DeterministicBuiltinGuid(kind),
+                Name = ProductInfo.EffectName(kind),
+                Category = ProductInfo.IsNewEffect(kind) ? "NEW 효과" : "기본 효과",
+                Description = $"내장 {(ProductInfo.IsNewEffect(kind) ? "NEW" : "기본")} 효과 ({kind})",
+                IsNew = ProductInfo.IsNewEffect(kind),
+                ThumbnailPng = "",
+                Clips = [new EffectClip
+                {
+                    Duration = 1,
+                    Options = new EffectOptions { Kind = kind },
+                    Route = kind == EffectKind.TravelRoute ? TravelRoute.Example() : null
+                }]
+            };
+            DocumentStore.Save(activePath, asset);
+            created++;
+        }
+
+        var bundledSourceDir = Path.Combine(AppContext.BaseDirectory, "effects");
+        if (Directory.Exists(bundledSourceDir))
+        {
+            foreach (var sourceFile in Directory.EnumerateFiles(bundledSourceDir, "*.lcgeffect.json"))
+            {
+                try
+                {
+                    var asset = DocumentStore.Load<EffectAsset>(sourceFile);
+                    var activePath = PresetPathFor(asset.Id);
+                    var trashPath = TrashPresetPathFor(asset.Id);
+                    if (File.Exists(activePath)) continue;
+                    if (!includeTrashed && File.Exists(trashPath)) continue;
+                    File.Copy(sourceFile, activePath, overwrite: true);
+                    created++;
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+
+        return created;
+    }
+
+    private static Guid DeterministicBuiltinGuid(EffectKind kind)
+    {
+        var bytes = new byte[16];
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("LiveCG.Builtin." + kind));
+        Array.Copy(hash, bytes, 16);
+        return new Guid(bytes);
+    }
+
+    public static HashSet<EffectKind> ListActiveBuiltinKinds()
+    {
+        EnsureSeeded();
+        var set = new HashSet<EffectKind>();
+        if (!Directory.Exists(BuiltinDirectoryPath)) return set;
+        foreach (var path in Directory.EnumerateFiles(BuiltinDirectoryPath, "*.lcgeffect.json"))
+        {
+            var stem = Path.GetFileName(path);
+            const string suffix = ".lcgeffect.json";
+            if (stem.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                var name = stem[..^suffix.Length];
+                if (Enum.TryParse<EffectKind>(name, ignoreCase: true, out var parsed)
+                    && parsed != EffectKind.UserMotion
+                    && !ProductInfo.IsRetiredEffect(parsed))
+                {
+                    set.Add(parsed);
+                    continue;
+                }
+            }
+            try
+            {
+                var asset = DocumentStore.Load<EffectAsset>(path);
+                if (asset.Clips.Count > 0)
+                {
+                    var kind = asset.Clips[0].Options.Kind;
+                    if (kind != EffectKind.UserMotion && !ProductInfo.IsRetiredEffect(kind))
+                        set.Add(kind);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return set;
+    }
+
+    public static IReadOnlyList<EffectAsset> ListActivePresets(out List<string> errors)
+    {
+        EnsureSeeded();
+        errors = [];
+        var list = new List<EffectAsset>();
+        if (!Directory.Exists(PresetDirectoryPath)) return list;
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(PresetDirectoryPath, "*.lcgeffect.json"))
+            {
+                try
+                {
+                    list.Add(DocumentStore.Load<EffectAsset>(path));
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                    errors.Add(Path.GetFileName(path) + " · " + ex.Message);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            errors.Add(Path.GetFileName(PresetDirectoryPath) + " · " + ex.Message);
+        }
+        return list.OrderByDescending(asset => asset.Favorite).ThenBy(asset => asset.Name).ToList();
+    }
+
+    public static bool MoveBuiltinToTrash(EffectKind kind)
+    {
+        EnsureSeeded();
+        var source = BuiltinPathFor(kind);
+        if (!File.Exists(source)) return false;
+        Directory.CreateDirectory(TrashBuiltinDirectoryPath);
+        var dest = TrashBuiltinPathFor(kind);
+        File.Move(source, dest, overwrite: true);
+        File.SetLastWriteTimeUtc(dest, DateTime.UtcNow);
+        return true;
+    }
+
+    public static bool MovePresetToTrash(Guid id)
+    {
+        EnsureSeeded();
+        var source = PresetPathFor(id);
+        if (!File.Exists(source)) return false;
+        Directory.CreateDirectory(TrashPresetDirectoryPath);
+        var dest = TrashPresetPathFor(id);
+        File.Move(source, dest, overwrite: true);
+        File.SetLastWriteTimeUtc(dest, DateTime.UtcNow);
+        return true;
+    }
+
+    public static IReadOnlyList<CatalogTrashItem> ListTrash()
+    {
+        EnsureSeeded();
+        var items = new List<CatalogTrashItem>();
+
+        if (Directory.Exists(TrashBuiltinDirectoryPath))
+        {
+            foreach (var path in Directory.EnumerateFiles(TrashBuiltinDirectoryPath, "*.lcgeffect.json"))
+            {
+                var stem = Path.GetFileName(path);
+                const string suffix = ".lcgeffect.json";
+                EffectKind? kind = null;
+                if (stem.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+                    && Enum.TryParse<EffectKind>(stem[..^suffix.Length], true, out var parsed))
+                {
+                    kind = parsed;
+                }
+                var name = kind is { } k ? ProductInfo.EffectName(k) : stem;
+                var category = kind is { } k2 ? (ProductInfo.IsNewEffect(k2) ? "NEW 효과" : "기본 효과") : "기본/NEW";
+                items.Add(new CatalogTrashItem(
+                    CatalogItemOrigin.Builtin,
+                    path,
+                    name,
+                    category,
+                    kind,
+                    null,
+                    File.GetLastWriteTimeUtc(path)));
+            }
+        }
+
+        if (Directory.Exists(TrashPresetDirectoryPath))
+        {
+            foreach (var path in Directory.EnumerateFiles(TrashPresetDirectoryPath, "*.lcgeffect.json"))
+            {
+                var name = Path.GetFileNameWithoutExtension(path);
+                var category = "모션 프리셋";
+                Guid? assetId = null;
+                try
+                {
+                    var asset = DocumentStore.Load<EffectAsset>(path);
+                    name = asset.Name;
+                    category = string.IsNullOrWhiteSpace(asset.Category) ? "모션 프리셋" : asset.Category;
+                    assetId = asset.Id;
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                }
+                items.Add(new CatalogTrashItem(
+                    CatalogItemOrigin.Preset,
+                    path,
+                    name,
+                    category,
+                    null,
+                    assetId,
+                    File.GetLastWriteTimeUtc(path)));
+            }
+        }
+
+        if (Directory.Exists(DeletedPersonalDirectoryPath))
+        {
+            foreach (var path in Directory.EnumerateFiles(DeletedPersonalDirectoryPath, "*.json"))
+            {
+                var name = Path.GetFileNameWithoutExtension(path);
+                var category = "내 효과";
+                Guid? assetId = null;
+                try
+                {
+                    var asset = DocumentStore.Load<EffectAsset>(path);
+                    name = asset.Name;
+                    category = string.IsNullOrWhiteSpace(asset.Category) ? "내 효과" : asset.Category;
+                    assetId = asset.Id;
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                }
+                items.Add(new CatalogTrashItem(
+                    CatalogItemOrigin.Personal,
+                    path,
+                    name,
+                    category,
+                    null,
+                    assetId,
+                    File.GetLastWriteTimeUtc(path)));
+            }
+        }
+
+        return items.OrderByDescending(i => i.DeletedAtUtc).ThenBy(i => i.Name).ToList();
+    }
+
+    public static bool RestoreTrashItem(CatalogTrashItem item)
+    {
+        if (!File.Exists(item.FilePath)) return false;
+        switch (item.Origin)
+        {
+            case CatalogItemOrigin.Builtin:
+                Directory.CreateDirectory(BuiltinDirectoryPath);
+                var builtinDest = item.BuiltinKind is { } k
+                    ? BuiltinPathFor(k)
+                    : Path.Combine(BuiltinDirectoryPath, Path.GetFileName(item.FilePath));
+                File.Move(item.FilePath, builtinDest, overwrite: true);
+                return true;
+
+            case CatalogItemOrigin.Preset:
+                Directory.CreateDirectory(PresetDirectoryPath);
+                var presetDest = item.AssetId is { } pid
+                    ? PresetPathFor(pid)
+                    : Path.Combine(PresetDirectoryPath, Path.GetFileName(item.FilePath));
+                File.Move(item.FilePath, presetDest, overwrite: true);
+                return true;
+
+            case CatalogItemOrigin.Personal:
+                Directory.CreateDirectory(AssetStore.DirectoryPath);
+                var id = item.AssetId ?? Guid.NewGuid();
+                var personalDest = AssetStore.PathFor(id);
+                File.Move(item.FilePath, personalDest, overwrite: true);
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    public static int RestoreAllTrash(CatalogItemOrigin? origin = null)
+    {
+        var count = 0;
+        foreach (var item in ListTrash())
+        {
+            if (origin is not null && item.Origin != origin) continue;
+            if (RestoreTrashItem(item)) count++;
+        }
+        return count;
+    }
+
+    public static bool DeleteTrashItemPermanently(CatalogTrashItem item)
+    {
+        if (!File.Exists(item.FilePath)) return false;
+        File.Delete(item.FilePath);
+        return true;
+    }
+
+    public static int EmptyTrash()
+    {
+        var count = 0;
+        foreach (var item in ListTrash())
+        {
+            if (DeleteTrashItemPermanently(item)) count++;
+        }
+        return count;
+    }
+
+    public static EffectAsset ImportPluginFile(string sourcePath, bool toPresets = false)
+    {
+        EnsureSeeded();
+        var asset = DocumentStore.Load<EffectAsset>(sourcePath).Copy(newId: true);
+        asset.IsNew = true;
+        if (string.IsNullOrWhiteSpace(asset.ThumbnailPng))
+            asset.ThumbnailPng = EffectSample.Thumbnail(asset);
+        asset.Validate();
+        if (toPresets)
+        {
+            Directory.CreateDirectory(PresetDirectoryPath);
+            DocumentStore.Save(PresetPathFor(asset.Id), asset);
+        }
+        else
+        {
+            AssetStore.Save(asset);
+        }
+        return asset;
     }
 }
